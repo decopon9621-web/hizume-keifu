@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ひづめの系譜</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=IBM+Plex+Mono:wght@500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/racefx.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="modal" hidden></div>
+<div id="toast" aria-live="polite"></div>
+
+<!-- 読み込む順番に意味があります：道具 → データ → ゲームの仕組み → 画面 → 起動 -->
+<script src="js/util.js"></script>
+<script src="js/data/pedigree.js"></script>
+<script src="js/data/horses.js"></script>
+<script src="js/data/coats.js"></script>
+<script src="js/data/stock.js"></script>
+<script src="js/data/realdams.js"></script>
+<script src="js/data/sale2026.js"></script>
+<script src="js/data/sirefill.js"></script>
+<script src="js/data/pedfill.js"></script>
+<script src="js/data/damstatus.js"></script>
+<script src="js/data/races.js"></script>
+<script src="js/data/courses.js"></script>
+<script src="js/data/slopes.js"></script>
+<script src="js/data/program.js"></script>
+<script src="js/data/extra.js"></script>
+<script src="js/data/raceday.js"></script>
+<script src="js/data/times.js"></script>
+<script src="js/data/names.js"></script>
+<script src="js/data/entry.js"></script>
+<script src="js/data/rivals.js"></script>
+<script src="js/data/realnames.js"></script>
+<script src="js/data/people.js"></script>
+<script src="js/data/narseed.js"></script>
+<script src="js/data/ovsseed.js"></script>
+<script src="js/data/ovshome.js"></script>
+<script src="js/data/ovsstud.js"></script>
+<script src="js/data/ovssale.js"></script>
+<script src="js/core/state.js"></script>
+<script src="js/core/program.js"></script>
+<script src="js/core/raceday.js"></script>
+<script src="js/core/pedigree.js"></script>
+<script src="js/core/ability.js"></script>
+<script src="js/core/genetics.js"></script>
+<script src="js/core/breeding.js"></script>
+<script src="js/core/races.js"></script>
+<script src="js/core/entry.js"></script>
+<script src="js/core/rating.js"></script>
+<script src="js/core/rivals.js"></script>
+<script src="js/core/world.js"></script>
+<script src="js/core/herd.js"></script>
+<script src="js/core/rotation.js"></script>
+<script src="js/core/comments.js"></script>
+<script src="js/core/search.js"></script>
+<script src="js/core/dams.js"></script>
+<script src="js/core/people.js"></script>
+<script src="js/core/leading.js"></script>
+<script src="js/core/maresale.js"></script>
+<script src="js/core/season.js"></script>
+<script src="js/core/sales.js"></script>
+<script src="js/core/ovssale.js"></script>
+<script src="js/core/consign.js"></script>
+<script src="js/core/actions.js"></script>
+<script src="js/core/save.js"></script>
+<script src="js/ui/parts.js"></script>
+<script src="js/ui/app.js"></script>
+<script src="js/ui/farm.js"></script>
+<script src="js/ui/race.js"></script>
+<script src="js/ui/search.js"></script>
+<script src="js/ui/rivals.js"></script>
+<script src="js/ui/breed.js"></script>
+<script src="js/ui/market.js"></script>
+<script src="js/ui/consign.js"></script>
+<script src="js/ui/lineage.js"></script>
+<script src="js/ui/records.js"></script>
+<script src="js/ui/course.js"></script>
+<script src="js/ui/horse.js"></script>
+<script src="js/ui/modal.js"></script>
+<script src="js/ui/replay.js"></script>
+<!-- レースの映像（js/ui/racefx と絵のデータ）は、ここでは読まない。タイトルのあと裏で読み、はじめて映像を開くときに絵を戻す（js/ui/fxload.js の FX_FILES） -->
+<script src="js/ui/fxload.js"></script>
+<script src="js/ui/title.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

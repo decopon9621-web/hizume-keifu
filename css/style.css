@@ -1,0 +1,628 @@
+/* Layout: 厩舎の帳簿。日付と所持金の帯を上に固定し、その下で牧場・出走・種付け・市場・系譜を切り替える。見せ場は5代血統表と楕円コースのレース映像 */
+:root{
+  --bg:#EDF0E8; --surface:#FAFBF7; --surface-2:#E2E7DB; --ink:#17211A; --muted:#566359; --line:#C9D1C2;
+  --turf:#2C6A43; --turf-ink:#F6FAF5; --turf-soft:#D3E4D6;
+  --gold:#8E640C; --gold-soft:#F2E6C6;
+  --sire:#2B4C86; --sire-bg:#E2E8F4; --dam:#A2364F; --dam-bg:#F5E3E8;
+  --g1:#1F4EA0; --g2:#B8322A; --g3:#2C7A45; --gx:#6B3F99; --badge-ink:#FFFFFF;
+  --good:#2D7A4C; --warn:#A8530F; --bad:#B02A22;
+  --field:#4C8A5A; --track:#86B98A; --rail:#FFFFFF; --dirt:#C9A578;
+  --x1:#C96F12; --x2:#1F8593; --x3:#8150AB; --x4:#C0343F; --x5:#4D861F; --x6:#9C7A06;
+  /* 大系統の色（血統表の色分けと系統図）。いまの主な5つは斜線なし、古い大系統はみな斜線。ネイティヴダンサー系・テディ系・マッチェム系は色を借り、斜線の向きを逆にして分ける（ほかは右下がり、借りた3つは右上がり） */
+  --lg-sunday:#2a78d6; --lg-royal:#eb6834; --lg-ndancer:#1baf7a; --lg-nasrullah:#eda100; --lg-mrp:#e87ba4; --lg-phalaris:#1f9fb5; --lg-swynford:#a0642a; --lg-eclipse:#8c8a1e;
+  --lg-hampton:#008300; --lg-stsimon:#6250d6; --lg-herod:#e34948; --lg-teddy:#1baf7a; --lg-matchem:#eda100; --lg-mix:34%; --lg-mix-old:16%;
+  --scrim:rgba(16,26,19,.52); --shadow:0 18px 50px rgba(20,35,25,.24);
+  --f-display:"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1511; --surface:#151F19; --surface-2:#1E2B23; --ink:#E3EAE2; --muted:#9AA89D; --line:#2C3B31;
+  --turf:#63B784; --turf-ink:#0B130E; --turf-soft:#1D3527;
+  --gold:#DDB45A; --gold-soft:#3A2F16;
+  --sire:#97B5EE; --sire-bg:#19233A; --dam:#EE9AAE; --dam-bg:#35202A;
+  --g1:#3D6FCC; --g2:#C9473E; --g3:#38895A; --gx:#8A5CC0; --badge-ink:#FFFFFF;
+  --good:#6CC68F; --warn:#E59A58; --bad:#F07C72;
+  --field:#24502F; --track:#3F7A4C; --rail:#DCE6DC; --dirt:#7A5E3E;
+  --x1:#F2A452; --x2:#53C3D2; --x3:#B98EE4; --x4:#F07A80; --x5:#97C75C; --x6:#E4C24E;
+  --lg-sunday:#3987e5; --lg-royal:#d95926; --lg-ndancer:#199e70; --lg-nasrullah:#c98500; --lg-mrp:#d55181; --lg-phalaris:#2a98ab; --lg-swynford:#c08048; --lg-eclipse:#a8a63a;
+  --lg-hampton:#008300; --lg-stsimon:#9085e9; --lg-herod:#e66767; --lg-teddy:#199e70; --lg-matchem:#c98500; --lg-mix:40%; --lg-mix-old:20%;
+  --scrim:rgba(0,0,0,.62); --shadow:0 18px 50px rgba(0,0,0,.5);
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0E1511; --surface:#151F19; --surface-2:#1E2B23; --ink:#E3EAE2; --muted:#9AA89D; --line:#2C3B31;
+  --turf:#63B784; --turf-ink:#0B130E; --turf-soft:#1D3527;
+  --gold:#DDB45A; --gold-soft:#3A2F16;
+  --sire:#97B5EE; --sire-bg:#19233A; --dam:#EE9AAE; --dam-bg:#35202A;
+  --g1:#3D6FCC; --g2:#C9473E; --g3:#38895A; --gx:#8A5CC0; --badge-ink:#FFFFFF;
+  --good:#6CC68F; --warn:#E59A58; --bad:#F07C72;
+  --field:#24502F; --track:#3F7A4C; --rail:#DCE6DC; --dirt:#7A5E3E;
+  --x1:#F2A452; --x2:#53C3D2; --x3:#B98EE4; --x4:#F07A80; --x5:#97C75C; --x6:#E4C24E;
+  --lg-sunday:#3987e5; --lg-royal:#d95926; --lg-ndancer:#199e70; --lg-nasrullah:#c98500; --lg-mrp:#d55181; --lg-phalaris:#2a98ab; --lg-swynford:#c08048; --lg-eclipse:#a8a63a;
+  --lg-hampton:#008300; --lg-stsimon:#9085e9; --lg-herod:#e66767; --lg-teddy:#199e70; --lg-matchem:#c98500; --lg-mix:40%; --lg-mix-old:20%;
+  --scrim:rgba(0,0,0,.62); --shadow:0 18px 50px rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.65}
+body.locked{overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--turf);outline-offset:2px}
+h1,h2,h3{text-wrap:balance}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.muted{color:var(--muted)} .small{font-size:12.5px} .num{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.pos{color:var(--good)} .neg{color:var(--bad)} .goldt{color:var(--gold)}
+.eyebrow{margin:0;font-size:11.5px;letter-spacing:.14em;color:var(--muted);font-weight:700}
+
+.btn{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;line-height:1.3}
+.btn:hover{border-color:var(--turf)}
+.btn.primary{background:var(--turf);border-color:var(--turf);color:var(--turf-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:5px 10px;font-size:13px}
+.btn.big{padding:12px 22px;font-size:16px}
+.btn.ghost{background:none}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn.armed{background:var(--gold);border-color:var(--gold);color:var(--turf-ink)}
+.linkish{appearance:none;background:none;border:0;padding:0;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.linkish:hover{text-decoration-color:var(--turf)}
+select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);max-width:100%}
+
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted);white-space:nowrap;line-height:1.5}
+.chip.turf{background:var(--turf-soft);color:var(--turf)}
+.chip.gold{background:var(--gold-soft);color:var(--gold)}
+.chip.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+.chip.warn{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.chip.dam{background:var(--dam-bg);color:var(--dam)}
+.chip.sire{background:var(--sire-bg);color:var(--sire)}
+.pill{font-size:11.5px;font-weight:700;padding:1px 8px;border:1px solid var(--line);border-radius:4px;color:var(--muted);white-space:nowrap}
+.pill.gold{border-color:var(--gold);color:var(--gold)}
+.gr{display:inline-block;font-family:var(--f-display);font-weight:400;font-size:11px;line-height:1;padding:4px 6px 3px;border-radius:3px;color:var(--badge-ink);letter-spacing:.04em;vertical-align:middle;white-space:nowrap}
+.gr.g1{background:var(--g1)} .gr.g2{background:var(--g2)} .gr.g3{background:var(--g3)} .gr.gx{background:var(--gx)} .gr.gc{background:var(--surface-2);color:var(--muted)} .gr.gl{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+
+/* 枠の色（1白 2黒 3赤 4青 5黄 6緑 7橙 8桃） */
+.waku{display:inline-block;min-width:18px;padding:0 3px;border-radius:3px;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.waku.w1{background:#fff;color:#222} .waku.w2{background:#222;color:#fff} .waku.w3{background:#d8343a;color:#fff} .waku.w4{background:#2764c8;color:#fff}
+.waku.w5{background:#f2cf30;color:#222} .waku.w6{background:#2a9a4a;color:#fff} .waku.w7{background:#f08a24;color:#222} .waku.w8{background:#f2a3c0;color:#222}
+/* 出走登録の、場ごとの天気・馬場・芝の傾向 */
+.daybar{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px;padding:8px 12px;border-radius:10px;background:var(--surface-2);font-size:12.5px}
+.daybar b{font-weight:700}
+.ectl .plan{margin-top:6px}
+.lt{font-family:var(--f-display);font-weight:400;font-style:normal;text-align:center;color:var(--muted)}
+.lt.S{color:var(--gold)} .lt.S\+,.lt.SS,.lt.SSS{color:var(--gold);font-weight:700;letter-spacing:-.05em} .lt.A{color:var(--dam)} .lt.B{color:var(--warn)} .lt.C{color:var(--turf)} .lt.D{color:var(--sire)}
+.stars{color:var(--gold);letter-spacing:1px;white-space:nowrap}
+.silk{flex:none;display:inline-block;vertical-align:middle}
+.coat{flex:none;width:14px;height:14px;border-radius:50%;background:var(--coat);box-shadow:0 0 0 1px var(--line)}
+
+/* header */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top-in{display:grid;grid-template-areas:"brand clock purse next";grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:8px 22px;padding-block:10px 6px}
+.brand{grid-area:brand;display:flex;flex-direction:column;min-width:0}
+.logo{font-family:var(--f-display);font-size:20px;letter-spacing:.06em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.farm{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clock{grid-area:clock;display:flex;align-items:baseline;gap:8px;font-family:var(--f-display);white-space:nowrap}
+.clock .yr{font-size:17px} .clock .mo{font-size:28px;line-height:1}
+.clock small{font-family:var(--f-body);font-size:12px;font-weight:700;margin-left:2px}
+.clock .chip{font-family:var(--f-body);align-self:center}
+.purse{grid-area:purse;display:flex;flex-direction:column;align-items:flex-end;line-height:1.25}
+.purse small{font-size:11px;color:var(--muted);letter-spacing:.1em;font-weight:700}
+.purse b{font-family:var(--f-mono);font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.purse .savebtn{margin-top:2px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.05em;cursor:pointer}
+.purse .savebtn:hover{color:var(--ink,inherit);border-color:var(--muted)}
+.purse.neg b{color:var(--bad)}
+.clock .wkn{font-family:var(--f-body);font-size:13px;font-weight:700}
+.advance{grid-area:next;display:flex;align-items:center;gap:6px}
+.next{appearance:none;background:var(--turf);color:var(--turf-ink);border:0;border-radius:999px;padding:9px 20px;font-weight:700;font-size:15px;cursor:pointer;display:flex;flex-direction:column;align-items:center;line-height:1.25;white-space:nowrap}
+.next span{font-size:11px;font-weight:500;opacity:.85}
+.next:hover{filter:brightness(1.08)}
+.skip{appearance:none;background:var(--surface);color:var(--turf);border:1px solid var(--turf);border-radius:999px;padding:5px 12px;font-weight:700;font-size:11.5px;line-height:1.25;cursor:pointer;white-space:nowrap}
+.skip:hover{background:var(--turf-soft)}
+.skip:disabled{opacity:.4;cursor:not-allowed;background:var(--surface)}
+.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-bottom:-1px}
+.tab{appearance:none;background:none;border:0;border-bottom:3px solid transparent;padding:6px 14px 8px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.tab:hover{color:var(--ink)}
+.tab[aria-current="page"]{color:var(--ink);border-bottom-color:var(--turf)}
+.tab .bd{font-size:10.5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--turf);color:var(--turf-ink);display:inline-flex;align-items:center;justify-content:center;font-family:var(--f-mono)}
+/* 2段の配置: 1段目にロゴと進めるボタン、2段目に日付と所持金。日付は折り返し、種付けシーズンの印は省く（種付けタブの数字で分かる） */
+@media (max-width:760px){
+  .top-in{grid-template-areas:"brand next" "clock purse";grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+  .clock{flex-wrap:wrap;row-gap:0}
+  .clock .chip{display:none}
+  .clock .mo{font-size:24px}
+}
+@media (max-width:620px){
+  .tab{padding:6px 11px 8px}
+  .skip{padding:4px 9px;font-size:11px}
+  .next{padding:8px 16px}
+}
+
+main.view{padding-block:18px 72px}
+.sec{font-family:var(--f-display);font-weight:400;font-size:18px;letter-spacing:.03em;margin:30px 0 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sec small{font-family:var(--f-body);font-size:12.5px;color:var(--muted);letter-spacing:0;font-weight:500}
+.sec:first-child{margin-top:4px}
+.h3{font-size:14px;margin:18px 0 8px;letter-spacing:.04em}
+.empty{padding:28px 20px;border:1px dashed var(--line);border-radius:10px;text-align:center;color:var(--muted);display:grid;gap:12px;justify-items:center}
+
+/* notices */
+.notes-bar{display:flex;flex-direction:column;gap:6px;margin:0;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.notes-bar li{list-style:none;display:flex;gap:10px;align-items:baseline;font-size:14px}
+.notes-bar li .chip{flex:none}
+
+/* horse lists */
+.list{display:flex;flex-direction:column;border-top:1px solid var(--line);margin:0;padding:0}
+.hrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 6px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;width:100%}
+.hrow:hover{background:var(--surface)}
+.hmain{display:flex;flex-direction:column;min-width:0}
+.hname{font-weight:700;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hsub{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.g1n{font-family:var(--f-display);font-weight:400;font-size:11px;color:var(--gold);border:1px solid var(--gold);border-radius:3px;padding:1px 5px}
+.rec{font-family:var(--f-mono);font-size:13px;font-variant-numeric:tabular-nums}
+.fat{display:inline-block;width:46px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden;vertical-align:middle}
+.fat i{display:block;height:100%;background:var(--turf)}
+.fat.hi i{background:var(--warn)}
+@media (max-width:560px){.hrow{grid-template-columns:auto minmax(0,1fr)}.hmeta{grid-column:2;justify-content:flex-start}}
+/* セールへの上場（ui/consign.js）: 牧場の一覧の行の横のボタン、市場の自分の上場馬、最低落札価格の欄 */
+.hrow-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+.hrow-wrap .hrow{border-bottom:0}
+.hrow-wrap > .btn{margin-right:4px}
+.mk.mine{background:var(--gold-soft)}
+.cons-in{width:7.5em;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);text-align:right}
+
+.starter{padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:grid;gap:14px}
+.starter h2{font-family:var(--f-display);font-weight:400;margin:0;font-size:22px}
+.steps{margin:0;padding:0;list-style:none;counter-reset:st;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.steps li{counter-increment:st;display:grid;gap:4px;padding-top:10px;border-top:2px solid var(--turf)}
+.steps li::before{content:counter(st);font-family:var(--f-display);font-size:24px;color:var(--turf);line-height:1}
+.steps b{font-size:15px}
+.steps span{font-size:13.5px;color:var(--muted)}
+
+/* entries */
+.race-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.race-top .sec{margin:4px 0}
+.g1line{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0 14px;font-size:14px}
+.g1line small{color:var(--muted)}
+.entries{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.entry{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 4px;border-bottom:1px solid var(--line)}
+.e-top{display:flex;gap:8px 16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.e-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.ename{appearance:none;background:none;border:0;padding:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;min-width:0}
+.ename b{font-size:16px}
+.e-st{margin:0;display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap}
+.ectl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;min-width:0}
+.ectl select{width:100%}
+.ectl .plan{margin-top:0}
+.ectl .outlook{grid-column:1/-1}
+.efat{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.cond{font-size:12px;font-weight:700;white-space:nowrap;color:var(--muted)}
+.cond.c0{color:var(--good)} .cond.c1{color:color-mix(in srgb,var(--good) 75%,var(--muted))} .cond.c3{color:color-mix(in srgb,var(--warn) 80%,var(--muted))} .cond.c4{color:var(--bad)}
+.cond-tr{display:inline-flex;gap:3px;margin-left:6px;letter-spacing:0}
+.seg.mini{margin:0}
+.seg.mini .seg-b{padding:4px 10px;font-size:12.5px}
+/* 今週のレースのボタン */
+.ropts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px}
+.ropt{appearance:none;display:flex;gap:8px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 10px;cursor:pointer;min-width:0;color:inherit;font:inherit}
+.ropt:hover{border-color:var(--turf)}
+.ropt[aria-pressed="true"]{border-color:var(--turf);background:var(--turf-soft);box-shadow:inset 0 0 0 1px var(--turf)}
+.ropt:disabled{cursor:default;opacity:.65}
+.ro-m{flex:none;width:1.5em;text-align:center;font-weight:700;font-size:15px;line-height:1.5}
+.ropt.rest .ro-m{font-size:12px;color:var(--muted);line-height:1.9}
+.ro-b{display:flex;flex-direction:column;min-width:0}
+.ro-n{display:flex;gap:2px 6px;align-items:center;flex-wrap:wrap}
+.ro-d{font-size:12px;color:var(--muted)}
+.ro-more summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);padding:2px 0}
+.ro-more[open] summary{color:var(--ink)}
+.ro-more .cg-h{margin:8px 0 4px}
+/* ローテーション（今週から先の予定） */
+.e-rot{border-top:1px dashed var(--line);padding-top:6px;min-width:0}
+.e-rh{margin:0 0 2px;font-size:12.5px;font-weight:700;color:var(--muted);display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
+.e-rh .small{font-weight:500;color:var(--ink);display:inline-flex;gap:4px;align-items:center}
+.rot{list-style:none;margin:0;padding:0}
+.rot-i,.rot-rest{display:grid;grid-template-columns:5.4em minmax(0,1fr) auto;gap:0 8px;align-items:center;padding:3px 0;font-size:13px}
+.rot-rest{color:var(--muted);font-size:12.5px}
+.rot-w{font-family:var(--f-mono);font-size:12px;color:var(--muted);white-space:nowrap}
+.rot-i.now .rot-w{color:var(--turf);font-weight:700;font-family:var(--f-body)}
+.rot-n{min-width:0;display:flex;gap:2px 6px;align-items:center;flex-wrap:wrap}
+.rot-x{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:6px;width:28px;height:28px;cursor:pointer;line-height:1;font-size:15px}
+.rot-x:hover{border-color:var(--bad);color:var(--bad)}
+.rot-none{margin:2px 0}
+/* これからの出走予定 */
+.upc{margin:10px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.upc-h{margin:0 0 4px;font-size:14px;display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap}
+.upc-h small{font-weight:500;font-size:12px;color:var(--muted)}
+.upc-l{list-style:none;margin:0;padding:0}
+.upc-l li{display:grid;grid-template-columns:8em minmax(0,1fr);gap:4px 10px;padding:6px 0;border-top:1px dashed var(--line)}
+.upc-l li:first-child{border-top:0}
+.upc-l li.now .upc-w{color:var(--turf)}
+.upc-w{font-weight:700;font-size:13px;display:flex;flex-direction:column;line-height:1.35}
+.upc-w small{font-weight:500;font-size:11px;color:var(--muted)}
+.upc-r{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.upc-e{appearance:none;border:1px dashed var(--line);background:var(--bg);border-radius:8px;padding:3px 8px;cursor:pointer;display:inline-flex;gap:2px 6px;align-items:center;flex-wrap:wrap;font:inherit;font-size:13px;color:inherit;text-align:left;max-width:100%}
+.upc-e.pin{border-style:solid;border-color:var(--turf)}
+.upc-e small{color:var(--muted);font-size:11.5px}
+/* 番組表の登録ボタン */
+.regs{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:6px;vertical-align:middle}
+.reg{appearance:none;border:1px solid var(--turf);background:var(--surface);color:var(--turf);border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;cursor:pointer;line-height:1.6;display:inline-flex;gap:3px;align-items:baseline}
+.reg:hover{background:var(--turf-soft)}
+.reg.on{background:var(--turf);color:var(--turf-ink)}
+.reg.plan{border-style:dashed}
+.reg small{font-size:10.5px;font-weight:500}
+.reg:disabled{opacity:.6;cursor:default}
+@media (max-width:560px){
+  .e-side{align-items:flex-start;flex-direction:row;flex-wrap:wrap;width:100%;justify-content:space-between}
+  .ropts{grid-template-columns:minmax(0,1fr)}
+  .upc-l li{grid-template-columns:minmax(0,1fr)}
+  .upc-w{flex-direction:row;gap:8px;align-items:baseline}
+  .rot-i,.rot-rest{grid-template-columns:4.4em minmax(0,1fr) auto}
+}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--surface-2);margin:0 0 12px;max-width:100%}
+.seg-b{appearance:none;border:0;background:none;padding:6px 14px;border-radius:8px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg-b[aria-pressed="true"]{background:var(--turf-soft);color:var(--turf)}
+
+/* year schedule */
+.sched{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:14px;align-items:start}
+.mon{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px;min-width:0}
+.mon.now{border-color:var(--turf);box-shadow:inset 0 0 0 1px var(--turf)}
+.mon.past{background:var(--bg);border-style:dashed}
+.mon.past .mon-n{color:var(--muted)}
+.mon-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.mon-n{font-family:var(--f-display);font-size:26px;line-height:1}
+.mon-n small{font-family:var(--f-body);font-size:13px;font-weight:700;margin-left:2px}
+.mon-v{font-size:12.5px;color:var(--muted)}
+.srs{list-style:none;margin:0;padding:0}
+.sr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 10px;padding:9px 0;border-bottom:1px dashed var(--line);align-items:baseline}
+.sr:last-child{border-bottom:0}
+.sr-n{min-width:0;display:flex;gap:4px 8px;align-items:baseline;flex-wrap:wrap}
+.sr-p{text-align:right;font-size:13px;white-space:nowrap}
+.sr-d{grid-column:2/-1;font-size:12.5px;color:var(--muted);display:flex;gap:2px 12px;flex-wrap:wrap}
+.sr-m{grid-column:2/-1;font-size:12px;color:var(--turf);font-weight:700}
+.mon-c{margin:8px 0 0}
+details.cond{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+details.cond summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);padding:2px 0}
+details.cond[open] summary{color:var(--ink)}
+.cg{margin-top:8px}
+.cg-h{margin:0 0 2px;font-size:12px;font-weight:700;color:var(--muted)}
+.cl{list-style:none;margin:0;padding:0}
+.cl li{display:grid;grid-template-columns:2.4em minmax(0,1fr) auto;gap:0 8px;padding:4px 0;border-bottom:1px dashed var(--line);font-size:13px;align-items:baseline}
+.cl li:last-child{border-bottom:0}
+.cl-r{color:var(--muted);font-size:12px}
+.cl-n{min-width:0;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.cl-c{grid-column:2;font-size:12px;color:var(--muted)}
+.cl-p{grid-column:3;grid-row:1;text-align:right;font-size:12px;white-space:nowrap}
+.cl-m{grid-column:2/-1;font-size:11.5px;color:var(--turf);font-weight:700}
+
+/* breeding */
+.mare-strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:16px}
+.mchip{appearance:none;flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;text-align:left;min-width:150px}
+.mchip b{font-size:14.5px}
+.mchip span{font-size:11.5px;color:var(--muted)}
+.mchip[aria-pressed="true"]{border-color:var(--dam);box-shadow:inset 0 0 0 1px var(--dam);background:var(--dam-bg)}
+.breed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;align-items:start}
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.fchip{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 11px;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--muted)}
+.fchip[aria-pressed="true"]{background:var(--sire-bg);border-color:var(--sire);color:var(--sire)}
+.filters select{margin-left:auto;padding:4px 8px;font-size:13px}
+.fsep{width:1px;height:18px;background:var(--line);margin:0 2px}
+.filters.sub{padding-left:10px;border-left:2px solid var(--sire-bg)}
+.empty.slim{padding:14px 16px;justify-items:start;text-align:left;margin-bottom:6px}
+.slist{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.srow{appearance:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name grades fee" "line badges badges";gap:2px 12px;align-items:center;padding:9px 8px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.srow:hover{background:var(--surface)}
+.srow[aria-pressed="true"]{background:var(--sire-bg);box-shadow:inset 3px 0 0 var(--sire)}
+.sname{grid-area:name;font-weight:700;display:flex;gap:6px;align-items:center;min-width:0}
+.sline{grid-area:line;font-size:12px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgrades{grid-area:grades;display:flex;gap:3px;font-size:13px}
+.sgrades .lt{width:15px} .sgrades .lt.S\+,.sgrades .lt.SS,.sgrades .lt.SSS{width:auto;min-width:15px}
+.sfee{grid-area:fee;font-family:var(--f-mono);font-size:13px;text-align:right;white-space:nowrap;min-width:5.5em}
+.sbadges{grid-area:badges;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.diag{position:sticky;top:calc(env(safe-area-inset-top,0px) + 112px);max-height:calc(100vh - 130px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;gap:14px;scroll-margin-top:120px}
+.diag h3{font-size:19px;margin:2px 0 0;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+.diag h3 .sx{color:var(--sire)} .diag h3 .dx{color:var(--dam)} .diag h3 .x{color:var(--muted);font-size:14px}
+.diag-foot{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}
+.diag-foot div{display:flex;flex-direction:column;line-height:1.3}
+.diag-foot small{font-size:11px;color:var(--muted);font-weight:700}
+.diag-foot b{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.diag-foot .btn{margin-left:auto}
+.warnline{margin:0;font-size:13px;color:var(--warn);font-weight:700}
+@media (max-width:900px){.breed{grid-template-columns:1fr}.diag{position:static;max-height:none;order:-1}}
+
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 16px;margin:0}
+.facts div{display:flex;flex-direction:column;min-width:0}
+.facts dt{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.06em}
+.facts dd{margin:0;font-weight:500;overflow-wrap:anywhere}
+.facts dd select{width:100%;max-width:100%}
+.facts div.wide{grid-column:1/-1}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:7px 22px}
+.stat{display:grid;grid-template-columns:4.6em minmax(0,1fr) 1.6em;align-items:center;gap:8px;font-size:13px}
+.bar{height:9px;background:var(--surface-2);border-radius:5px;position:relative;overflow:hidden}
+.bvbar{display:inline-block;width:56px;height:7px;vertical-align:middle;margin-right:6px}
+.bvbox .bvbar{width:72px}
+.lead-tb td.up{color:var(--good)} .lead-tb td.dn{color:var(--bad)}
+.bar b{position:absolute;inset:0 auto 0 0;background:var(--turf-soft)}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--turf);border-radius:0 5px 5px 0}
+.bar u{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--turf) 28%,transparent)}
+.bar s{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--turf);border-radius:2px;text-decoration:none}
+.stat .lt{font-size:14px} .stat .lt.SS,.stat .lt.SSS{font-size:11px;white-space:nowrap}
+
+.cross{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.cross li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.cross li i{width:10px;height:10px;border-radius:2px;background:var(--xc);flex:none}
+.cross .cn{font-weight:700}
+.cross .cg{font-family:var(--f-mono);font-size:12.5px}
+.cross .cp{font-family:var(--f-mono);font-size:12.5px;color:var(--muted)}
+.x1{--xc:var(--x1)} .x2{--xc:var(--x2)} .x3{--xc:var(--x3)} .x4{--xc:var(--x4)} .x5{--xc:var(--x5)} .x6{--xc:var(--x6)}
+.nicks{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13.5px}
+
+/* pedigree */
+.ped-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+table.ped{border-collapse:collapse;width:100%;min-width:600px;table-layout:fixed;font-size:12px}
+table.ped td{border:1px solid var(--line);padding:1px 7px;vertical-align:middle;line-height:1.25;overflow:hidden}
+table.ped td.m{background:var(--sire-bg)}
+table.ped td.f{background:var(--dam-bg)}
+table.ped td.g1{width:20%;font-size:15px;font-weight:700}
+table.ped td.g2{width:20%;font-size:13.5px;font-weight:700}
+table.ped td.g3{width:20%;font-size:12.5px}
+table.ped td.g4{width:20%}
+table.ped td.g5{width:20%;height:19px;font-size:11.5px}
+table.ped td.m .pn{color:var(--sire)} table.ped td.f .pn{color:var(--dam)}
+table.ped td.g1.m .pn,table.ped td.g2.m .pn{color:var(--ink)} table.ped td.g1.f .pn,table.ped td.g2.f .pn{color:var(--ink)}
+.pn{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pn.unk{color:var(--muted)!important;opacity:.6}
+.py{display:block;font-family:var(--f-mono);font-size:10px;color:var(--muted)}
+table.ped td.x{box-shadow:inset 4px 0 0 var(--xc)}
+table.ped td.x .pn{font-weight:700;color:var(--xc)!important}
+/* 系統で色分け（html.pedc）。地は大系統の色を淡く、右端に色の帯。古い大系統は斜線で淡く。インブリードの印（左の帯と馬名の色）は残す */
+.lg-sunday{--gc:var(--lg-sunday)} .lg-royal{--gc:var(--lg-royal)} .lg-ndancer{--gc:var(--lg-ndancer)} .lg-nasrullah{--gc:var(--lg-nasrullah)} .lg-mrp{--gc:var(--lg-mrp)} .lg-native{--gc:var(--lg-mrp);--ga:45deg}
+.lg-phalaris{--gc:var(--lg-phalaris)} .lg-swynford{--gc:var(--lg-swynford)} .lg-eclipse{--gc:var(--lg-eclipse)}
+.lg-hampton{--gc:var(--lg-hampton)} .lg-stsimon{--gc:var(--lg-stsimon)} .lg-herod{--gc:var(--lg-herod)} .lg-teddy{--gc:var(--lg-teddy);--ga:45deg} .lg-matchem{--gc:var(--lg-matchem);--ga:45deg} .lg-other{--gc:var(--muted)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--gc);flex:none;vertical-align:-1px}
+.sw.old{background-image:repeating-linear-gradient(var(--ga,135deg),transparent 0 2px,var(--surface) 2px 3.5px)}
+.sw.lg-unk{background:var(--surface);border:1px dashed var(--muted)}
+.pedbox{min-width:0}
+.ped-bar{display:flex;justify-content:flex-end;margin:0 0 6px}
+.pedc-tg[aria-pressed="true"]{background:var(--turf-soft);border-color:var(--turf);color:var(--turf)}
+.sw-mini{width:12px;height:12px;border-radius:50%;flex:none;background:conic-gradient(var(--lg-sunday) 0 25%,var(--lg-ndancer) 0 50%,var(--lg-nasrullah) 0 75%,var(--lg-mrp) 0)}
+html.pedc table.ped td{background:var(--surface)}
+html.pedc table.ped td.lg{background:color-mix(in srgb,var(--gc) var(--lg-mix),var(--surface));box-shadow:inset -4px 0 0 var(--gc)}
+html.pedc table.ped td.lg.old{background:repeating-linear-gradient(var(--ga,135deg),color-mix(in srgb,var(--gc) 32%,transparent) 0 1.5px,transparent 1.5px 6px),color-mix(in srgb,var(--gc) var(--lg-mix-old),var(--surface))}
+/* 父系不明（父系が血統表で途切れた馬）は灰色を淡く（馬のいない枠の地とも分ける）。生年は色の地でも 4.5:1 以上になるよう濃く */
+html.pedc table.ped td.lg-other{background:color-mix(in srgb,var(--gc) 20%,var(--surface));box-shadow:none}
+html.pedc table.ped td.lg .py{color:color-mix(in srgb,var(--ink) 65%,var(--muted))}
+html.pedc table.ped td.x.lg{box-shadow:inset 4px 0 0 var(--xc),inset -4px 0 0 var(--gc)}
+html.pedc table.ped td.x.lg-other{box-shadow:inset 4px 0 0 var(--xc)}
+html.pedc table.ped td .pn{color:var(--ink)}
+html.pedc table.ped td.x .pn{background:var(--surface);border-radius:3px;padding:0 4px;width:fit-content;max-width:100%}
+html.pedc .pedbox.focus table.ped td.lg:not(.on){background:var(--surface);box-shadow:none}
+html.pedc .pedbox.focus table.ped td.x.lg:not(.on){box-shadow:inset 4px 0 0 var(--xc)}
+html.pedc .pedbox.focus table.ped td.lg:not(.on) .pn{color:var(--muted)}
+.ped-leg{display:none;margin-top:8px}
+html.pedc .ped-leg{display:block}
+.ped-leg p{margin:6px 0 0}
+.lg-items{display:flex;flex-wrap:wrap;gap:6px}
+.lg-i{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12.5px;line-height:1.5;cursor:pointer}
+.lg-i b{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.lg-i:hover:not(:disabled){border-color:var(--turf)}
+.lg-i[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.lg-i:disabled{cursor:default;color:var(--muted)}
+details.pedd summary{cursor:pointer;font-weight:700;font-size:13.5px;padding:4px 0}
+details.pedd[open] summary{margin-bottom:8px}
+
+/* course viewer */
+.cv-wrap{display:grid;gap:14px;margin-top:6px}
+.cv-wrap .race-stage{border-radius:12px}
+
+/* market */
+.mk-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}
+.mk-main{display:flex;flex-direction:column;gap:1px;min-width:0}
+.mk-main .ttl{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mk-main .ttl b{font-size:16px}
+.mk-ped b{font-weight:700}
+.mk-note{font-size:13px;color:var(--muted)}
+.mk-grades{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.mk-grades span{display:inline-flex;gap:3px;align-items:baseline}
+.mk-buy{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.price{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}
+
+/* lineage */
+.tree,.tree ul{list-style:none;margin:0;padding:0}
+.tree ul{padding-left:18px;border-left:1px solid var(--line);margin-left:6px}
+.tree li{padding:3px 0 3px 10px;position:relative}
+.tree ul>li::before{content:"";position:absolute;left:-1px;top:14px;width:10px;border-top:1px solid var(--line)}
+.tree .ln{font-weight:700;font-size:14px}
+.tree .cnt{margin-left:8px;font-size:12px;color:var(--turf);font-weight:700}
+.tree li.own>.ln{color:var(--gold)}
+.tree .est{margin-left:8px}
+.tree .cnt.st,.lg-grp .cnt.st{color:var(--sire)}
+.tree .to{margin-left:8px;font-size:12px;color:var(--muted)}
+.tree li.unk>.ln{color:var(--muted);font-weight:400}
+.tree li>.sw{margin-right:6px}
+.tree-wrap{overflow-x:auto;padding:6px 14px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.lg-grp{border-bottom:1px solid var(--line)}
+.lg-grp:last-child{border-bottom:0}
+.lg-grp>summary,.lg-sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:8px 0;list-style:none}
+.lg-grp>summary{cursor:pointer}
+.lg-grp>summary::-webkit-details-marker{display:none}
+/* 三角は飾りなので読み上げない（"…"/"" に対応しないブラウザは前の content を使う） */
+.lg-grp>summary::before,.lg-sum::before{content:"▸";content:"▸"/"";width:10px;color:var(--muted);font-size:11px}
+.lg-sum::before{content:""}
+.lg-grp[open]>summary::before{content:"▾";content:"▾"/""}
+.lg-grp .gn{font-weight:700;font-size:15px}
+.lg-grp .cnt{font-size:12px;color:var(--turf);font-weight:700;white-space:nowrap}
+.lg-grp .up{flex-basis:100%;padding-left:38px;font-size:11.5px;color:var(--muted);line-height:1.45}
+.lg-grp>.tree{padding:0 0 10px 18px}
+/* 三大始祖の見出し（中に大系統） */
+.lg-f+.lg-f{margin-top:6px;border-top:2px solid var(--line)}
+.lg-fh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:10px 0 2px;font-size:16px}
+.lg-fh small{font-size:12px;font-weight:400;color:var(--muted)}
+.lg-fh .cnt{font-size:12px;color:var(--turf);font-weight:700;white-space:nowrap}
+.lg-fh .cnt.st{color:var(--sire)}
+.lg-f>.lg-grp{padding-left:10px}
+.lg-grp .to{font-size:12px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:start}
+.cols>*{min-width:0}
+.own-lines{display:grid;gap:10px}
+.own-line{padding:16px 18px;border:1px solid var(--gold);border-radius:10px;background:var(--gold-soft)}
+.own-line h3{margin:0;font-family:var(--f-display);font-weight:400;color:var(--gold);font-size:22px}
+.prog{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.prog li{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.prog .pbar{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.prog .bar{flex:1}
+.hall{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.hall li{padding:9px 4px;border-bottom:1px solid var(--line);display:grid;gap:2px}
+.hall .t{font-size:12.5px;color:var(--muted)}
+.loglist{list-style:none;margin:0;padding:0;font-size:13.5px;max-height:340px;overflow:auto;border-top:1px solid var(--line)}
+.loglist li{display:grid;grid-template-columns:6.8em minmax(0,1fr);gap:8px;padding:5px 2px;border-bottom:1px solid var(--line)}
+.loglist time{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.loglist li.g1 span,.loglist li.line span{color:var(--gold);font-weight:700}
+.datarow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13.5px}
+
+/* modal */
+#modal{position:fixed;inset:0;z-index:20;background:var(--scrim);overflow-y:auto;padding:max(20px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));display:flex;justify-content:center;align-items:flex-start}
+.sheet{background:var(--surface);color:var(--ink);border-radius:14px;width:min(900px,100%);box-shadow:var(--shadow);overflow:hidden;animation:sheetin .22s ease-out}
+@keyframes sheetin{from{transform:translateY(10px);opacity:.4}to{transform:none;opacity:1}}
+.sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px 12px;border-bottom:1px solid var(--line)}
+.sheet-head h2{margin:2px 0 0;font-family:var(--f-display);font-weight:400;font-size:26px;letter-spacing:.03em;line-height:1.2;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.sheet-head .sub{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.x-btn{appearance:none;border:0;background:var(--surface-2);width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:18px;line-height:1;flex:none}
+.sheet-body{padding:16px 20px 18px;display:grid;gap:16px}
+.sheet-body>section{display:grid;gap:10px;min-width:0}
+.sheet-body h3{margin:0;font-size:13px;letter-spacing:.1em;color:var(--muted)}
+.sheet-foot{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;padding:12px 20px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.sheet-foot .spacer{margin-right:auto}
+.comment{margin:0;padding:12px 14px;border-radius:8px;background:var(--surface-2);font-size:14px}
+.comment b{display:block;font-size:11.5px;letter-spacing:.1em;color:var(--muted)}
+.titles{display:flex;flex-wrap:wrap;gap:6px}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table.tb{border-collapse:collapse;width:100%;font-size:13px;min-width:420px}
+table.tb th,table.tb td{padding:6px 9px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+table.tb th{font-size:11.5px;color:var(--muted);font-weight:700;background:var(--surface-2)}
+table.tb td.n{font-family:var(--f-mono);font-variant-numeric:tabular-nums;text-align:right}
+table.tb tr.me td{background:var(--gold-soft);font-weight:700}
+table.tb tr:last-child td{border-bottom:0}
+.p1{color:var(--gold);font-weight:700}
+.rename{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rename input{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);width:14em;max-width:100%}
+
+.race-sheet .race-head{padding:16px 20px 10px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line)}
+.race-head .rh-l{display:flex;align-items:center;gap:10px}
+.race-head h2{margin:0;font-family:var(--f-display);font-weight:400;font-size:24px;letter-spacing:.04em}
+.race-head p{margin:0;font-size:13px;color:var(--muted)}
+.race-stage{position:relative;padding:12px;display:flex;justify-content:center;background:var(--surface-2)}
+.race-stage canvas{display:block;max-width:100%}
+.race-stage .rem{position:absolute;right:20px;top:18px;font-family:var(--f-mono);font-size:13px;font-weight:600;background:var(--surface);padding:2px 8px;border-radius:5px}
+.call{margin:0;padding:12px 20px 4px;font-weight:700;font-size:16px;min-height:2.4em}
+#rbody{padding:4px 20px 14px}
+.live{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;counter-reset:lv;font-size:13.5px}
+.live li{counter-increment:lv;display:flex;align-items:center;gap:5px}
+.live li::before{content:counter(lv);font-family:var(--f-mono);font-size:12px;color:var(--muted);width:1.4em;text-align:right}
+.live li i{width:10px;height:10px;border-radius:50%;background:var(--c1);box-shadow:0 0 0 2px var(--c2)}
+.live li.me{font-weight:700}
+.rep-races{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.rep-races>li{padding:10px 12px;border:1px solid var(--line);border-radius:10px;display:grid;gap:4px}
+.rr-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rr-h .btn{margin-left:auto}
+.card-race .rr-h{margin-bottom:6px}
+.card-race td{vertical-align:top}
+.card-race td small.muted{font-weight:400}
+.rep-races ul{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:14px}
+/* レース後のコメント（騎手・調教師） */
+.cmts{display:grid;gap:3px;margin:4px 0 2px;padding:6px 10px;border-left:3px solid var(--turf-soft);background:var(--surface);border-radius:0 8px 8px 0}
+.cmts p{margin:0;font-size:13px;line-height:1.6}
+.cmts b{font-size:12px;color:var(--muted);margin-right:6px;white-space:nowrap}
+.cmt-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.cmt-h{margin:0;font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+/* レース前の調教師のコメント（出走登録と出馬表） */
+.pre-cmt{margin:0;font-size:13px;line-height:1.6;padding:6px 10px;border-left:3px solid var(--turf-soft);background:var(--surface);border-radius:0 8px 8px 0}
+.pre-cmt b,.cmt-row b{font-size:12px;color:var(--muted);margin-right:6px;white-space:nowrap}
+.card-race tr.cmt-row td{font-size:12.5px;line-height:1.6;padding-top:0;border-top:0;white-space:normal}
+/* 騎手・作戦の選択（見出しつき。押すと選べることが分かるように） */
+.pick{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pick-l{font-size:11.5px;font-weight:700;color:var(--muted)}
+.pick select{width:100%}
+.notes{margin:0;padding-left:1.2em;display:grid;gap:4px;font-size:14px}
+.ledger{display:grid;grid-template-columns:auto auto;justify-content:end;gap:2px 18px;margin:0;font-size:14px}
+.ledger dt{color:var(--muted)} .ledger dd{margin:0;text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.kpis div{padding:12px;border-radius:10px;background:var(--surface-2);display:grid;gap:2px}
+.kpis small{font-size:11.5px;color:var(--muted);font-weight:700}
+.kpis b{font-family:var(--f-display);font-weight:400;font-size:22px;line-height:1.2}
+.line-hero{padding:34px 26px 26px;text-align:center;display:grid;gap:10px;justify-items:center;background:var(--gold-soft)}
+.line-hero h2{margin:0;font-family:var(--f-display);font-weight:400;font-size:clamp(34px,7vw,56px);color:var(--gold);line-height:1.15}
+.line-hero p{margin:0;max-width:34em}
+
+/* title */
+.title{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.1fr);gap:44px;align-items:center;padding-block:44px 64px}
+.title-h{font-family:var(--f-display);font-weight:400;font-size:clamp(52px,8.5vw,104px);line-height:1.02;margin:12px 0 18px;letter-spacing:.02em}
+.title-h span{color:var(--turf)}
+.lead{max-width:32em;font-size:16px;margin:0}
+.ng{display:grid;gap:12px;margin-top:24px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);max-width:540px}
+.ng h2{margin:0;font-size:15px}
+.ng-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.field{display:grid;gap:4px;min-width:0}
+.field label{font-size:12px;font-weight:700;color:var(--muted)}
+.field input,.field select{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);width:100%}
+.silk-pick{display:flex;gap:14px;align-items:center}
+.silk-pick .fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:1;min-width:0}
+.cont{margin-top:20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.cont-file{margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.exp-hint{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--gold-soft);font-size:13.5px}
+.title-fig{margin:0;display:grid;gap:10px;min-width:0}
+.title-fig figcaption{font-size:13.5px;display:grid;gap:2px}
+.title-fig figcaption b{font-size:15px}
+@media (max-width:900px){.title{grid-template-columns:1fr;gap:30px;padding-block:28px 44px}}
+
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:min(92vw,520px)}
+.t{background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:9px;font-size:13.5px;box-shadow:var(--shadow);animation:tin .2s ease-out;text-align:center}
+.t.bad{background:var(--bad);color:var(--surface)}
+@keyframes tin{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* 成績タブ: 名前の列は横に動かしても残す。あなたの牧場は金色（tr.me）、あなたに関わる人・種牡馬は緑 */
+.ld-seg{display:flex;flex-wrap:wrap;width:fit-content}
+.ld-tb{min-width:0}
+.ld-tb th.nm,.ld-tb td.nm{position:sticky;left:0;z-index:1;background:var(--surface);min-width:9em;max-width:14em;white-space:normal;box-shadow:inset -1px 0 0 var(--line)}
+.ld-tb th.nm{background:var(--surface-2)}
+.ld-tb td.nm .rk{display:inline-block;min-width:2.4em;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.ld-tb td.nm svg{vertical-align:-2px;margin-right:4px}
+.ld-tb td.nm small{margin-left:4px}
+.ld-tb tr.rel td{background:var(--turf-soft)}
+.ld-tb tr.sep td{background:var(--surface-2)}
+.ld-sort{appearance:none;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;white-space:nowrap}
+.ld-sort[aria-pressed="true"]{color:var(--ink)}
+.ld-h{font-size:14px;margin:22px 0 8px}
+.ld-cols{margin-top:4px}
+.ld-my{display:inline-block;margin-left:4px;padding:0 5px;border-radius:999px;background:var(--turf-soft);color:var(--turf);font-size:10.5px;font-weight:700;line-height:1.6;white-space:nowrap}
+.ld-tb th.n{text-align:right}
+/* レースを探す */
+.rs-form{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:6px 0 10px}
+.rs-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.rs-row .pick{min-width:130px;flex:1 1 130px}
+.rs-row .pick-l{display:block}
+.rs-q input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.rs-chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.rs-chk{display:flex;gap:6px;align-items:center;font-size:13px;min-height:36px}
+.rs-sum{margin:4px 0 8px}
+.rs-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.rs-i{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);display:grid;gap:4px;min-width:0}
+.rs-i.on{border-color:var(--turf);box-shadow:inset 0 0 0 1px var(--turf)}
+.rs-h{display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap}
+.rs-w{display:inline-flex;gap:4px;align-items:center;font-family:var(--f-mono);font-size:12.5px;color:var(--muted)}
+.rs-n{min-width:0}
+.rs-p{margin-left:auto;font-size:13px;white-space:nowrap}
+.rs-d,.rs-fit{margin:0}
+.rs-m{margin:0;display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap}
+.rs-mk{font-weight:700;font-size:16px;width:1.4em;text-align:center}
+.rs-warn{margin:0;display:flex;flex-wrap:wrap;gap:4px}
+.rs-act{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.rs-rv summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted)}
+.rs-rvb{margin-top:4px}
+@media (max-width:560px){.rs-row .pick{flex:1 1 140px}.rs-p{margin-left:0}}
+/* 出走タブの切り替え（3つ）は、狭い画面では詰めて折り返す */
+@media (max-width:560px){.seg{flex-wrap:wrap}.seg-b{padding:6px 10px;font-size:13px}}
+/* 出走の見込みの低い登録の知らせ（出馬投票の前） */
+.warn-bar{margin:8px 0 10px;border-color:color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 7%,var(--surface))}
