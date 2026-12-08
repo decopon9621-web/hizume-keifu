@@ -1,4 +1,4 @@
-// 実在コースのデータ（34場）。tools/courses で再生成する
+// 実在コースのデータ（37場）。tools/courses で再生成する
 'use strict';
 
 // 実在コース: 競馬場 → 回り(L/R), loops: コース → [1周距離, 最後の直線, ゴールから1角まで], d: 距離 → 発走地点
@@ -197,26 +197,48 @@ const COURSE_DATA = {
       '芝4000': { lp: '芝', st: 'pocket', ch: null, c1: null, fc: '', cn: null, area: '新コース（Nouvelle piste）上' }
     } },
   '船橋': { dir: 'L', loops: { 'ダ': [1400, 308, 54] }, src: ['https://ja.wikipedia.org/wiki/船橋競馬場', 'https://japanracing.jp/cn/common/pdf/cn_nar_course_01.pdf', 'https://nikkankeiba.co.jp/koei/courses/funabashi/'],
+    // 1000・1200・1500・1700・2200 は南関東の地元のレース（js/core/local.js）。出どころは docs/design/nar/funabashi-research.md（Wikipedia・日刊競馬のコース紹介）
     d: {
+      'ダ1000': { lp: 'ダ', st: 'main', ch: null, c1: null, fc: '3コーナー', cn: 2, area: '向正面の2コーナー出口（2400mと同じ位置）' },
+      'ダ1200': { lp: 'ダ', st: 'pocket', ch: 100, c1: null, fc: '3コーナー', cn: 2, area: '2コーナー奥のポケット' },
+      'ダ1500': { lp: 'ダ', st: 'main', ch: null, c1: 150, fc: '1コーナー', cn: 4, area: 'ホームストレッチのゴール手前約100m' },
       'ダ1600': { lp: 'ダ', st: 'main', ch: null, c1: 250, fc: '1コーナー', cn: 4, area: 'ホームストレッチの4コーナー寄り（ゴール手前約200m）' },
+      'ダ1700': { lp: 'ダ', st: 'main', ch: null, c1: 350, fc: '1コーナー', cn: 4, area: '4コーナーを回った直線の入り口（ゴール手前約300m）' },
       'ダ1800': { lp: 'ダ', st: 'pocket', ch: 92, c1: 450, fc: '1コーナー', cn: 4, area: '4コーナー奥のポケット（ホームストレッチの延長、スタンドから見て左端）' },
+      'ダ2200': { lp: 'ダ', st: 'main', ch: null, c1: null, fc: '3コーナー', cn: 6, area: '向正面（2400mより約200m先）' },
       'ダ2400': { lp: 'ダ', st: 'main', ch: null, c1: null, fc: '3コーナー', cn: 6, area: '向正面の2コーナー出口（1000mと同じ位置）' }
     } },
   '浦和': { dir: 'L', loops: { 'ダ': [1200, 220, 80] }, src: ['https://ja.wikipedia.org/wiki/浦和競馬場', 'https://japanracing.jp/cn/common/pdf/cn_nar_course_15.pdf', 'https://nikkankeiba.co.jp/koei/courses/urawa/'],
+    // 800・1300・1500 は南関東の地元のレース（js/core/local.js）。出どころは docs/design/nar/urawa-research.md
     d: {
+      'ダ800': { lp: 'ダ', st: 'main', ch: null, c1: null, fc: '3コーナー', cn: 2, area: '向正面の2コーナー出口（2000mと同じ位置）' },
+      'ダ1300': { lp: 'ダ', st: 'main', ch: null, c1: null, fc: '1コーナー', cn: 4, area: 'スタンド前の中ほど（1周と100m）' },
       'ダ1400': { lp: 'ダ', st: 'main', ch: null, c1: 300, fc: '1コーナー', cn: 4, area: 'ホームストレッチの4コーナー寄り（ゴール手前約200m、直線入り口）' },
+      'ダ1500': { lp: 'ダ', st: 'pocket', ch: 100, c1: 100, fc: '4コーナー', cn: 5, area: '4コーナー奥のポケット（約100mで4コーナー）' },
       'ダ2000': { lp: 'ダ', st: 'main', ch: null, c1: 300, fc: '3コーナー', cn: 6, area: '向正面の2コーナー出口（800mと同じ位置）' }
     } },
   '川崎': { dir: 'L', loops: { 'ダ': [1200, 300, 100] }, src: ['https://ja.wikipedia.org/wiki/川崎競馬場', 'https://japanracing.jp/cn/common/pdf/cn_nar_course_05.pdf', 'https://nikkankeiba.co.jp/koei/courses/kawasaki/'],
+    // 900・1400・1500・2000 は南関東の地元のレース（js/core/local.js）。出どころは docs/design/nar/kawasaki-research.md
     d: {
+      'ダ900': { lp: 'ダ', st: 'main', ch: null, c1: 400, fc: '3コーナー', cn: 2, area: '向正面の2コーナー出口（2100mと同じ位置）' },
+      'ダ1400': { lp: 'ダ', st: 'main', ch: null, c1: 280, fc: '1コーナー', cn: 4, area: 'ホームストレッチ（3号スタンド前）' },
+      'ダ1500': { lp: 'ダ', st: 'main', ch: null, c1: 400, fc: '1コーナー', cn: 4, area: '4コーナーを回った直線の入り口' },
       'ダ1600': { lp: 'ダ', st: 'pocket', ch: 100, c1: 500, fc: '1コーナー', cn: 4, area: '4コーナー奥のポケット（ホームストレッチの延長、スタンドから見て左端）' },
+      'ダ2000': { lp: 'ダ', st: 'main', ch: null, c1: 280, fc: '3コーナー', cn: 6, area: '向正面の中ほど' },
       'ダ2100': { lp: 'ダ', st: 'main', ch: null, c1: 400, fc: '3コーナー', cn: 6, area: '向正面の2コーナー出口（900mと同じ位置）' }
     } },
   '門別': { dir: 'R', loops: { 'ダ内': [1376, 218, 70], 'ダ外': [1600, 330, 70] }, src: ['https://ja.wikipedia.org/wiki/門別競馬場', 'https://www.keiba.go.jp/guide/course/', 'https://www.oddspark.com/keiba/racetrack/06/course.html'],
+    // 1000・1100・1500・1600・1700・2600 は門別の地元のレース（js/core/local.js）。出どころと、※の発走地点の推定は docs/design/nar/monbetsu-research.md の「コース」
     d: {
+      'ダ1000': { lp: 'ダ外', st: 'main', ch: null, c1: 270, fc: '3コーナー', cn: 2, area: '向正面の中ほど' },
+      'ダ1100': { lp: 'ダ外', st: 'main', ch: null, c1: 370, fc: '3コーナー', cn: 2, area: '向正面の2コーナー寄り（1000mの100m後ろ。2歳戦だけ）' },
       'ダ1200': { lp: 'ダ外', st: 'pocket', ch: null, c1: 470, fc: '3コーナー', cn: 2, area: '向正面の2コーナー奥のポケット' },
+      'ダ1500': { lp: 'ダ内', st: 'main', ch: null, c1: 194, fc: '1コーナー', cn: 4, area: 'ホームストレッチのゴール寄り（内回り）' },
+      'ダ1600': { lp: 'ダ内', st: 'main', ch: null, c1: 294, fc: '1コーナー', cn: 4, area: 'ホームストレッチの4コーナー寄り（内回り）' },
+      'ダ1700': { lp: 'ダ外', st: 'main', ch: null, c1: 170, fc: '1コーナー', cn: 4, area: 'ホームストレッチのゴール寄り（ゴール板の前を通る）' },
       'ダ1800': { lp: 'ダ外', st: 'main', ch: null, c1: 270, fc: '1コーナー', cn: 4, area: 'ホームストレッチの中ほど（ゴール前200m地点）' },
-      'ダ2000': { lp: 'ダ外', st: 'pocket', ch: 70, c1: 470, fc: '1コーナー', cn: 4, area: '4コーナー奥のポケット（ホームストレッチの延長、スタンドから見て右端）' }
+      'ダ2000': { lp: 'ダ外', st: 'pocket', ch: 70, c1: 470, fc: '1コーナー', cn: 4, area: '4コーナー奥のポケット（ホームストレッチの延長、スタンドから見て右端）' },
+      'ダ2600': { lp: 'ダ外', st: 'main', ch: null, c1: 270, fc: '3コーナー', cn: 6, area: '向正面の中ほど（1000mと同じ地点）' }
     } },
   '盛岡': { dir: 'L', loops: { 'ダ': [1600, 300, 100] }, src: ['https://ja.wikipedia.org/wiki/盛岡競馬場', 'https://japanracing.jp/cn/common/pdf/cn_nar_course_09.pdf', 'https://www.iwatekeiba.or.jp/guide/moriokakeiba/oro_06'],
     d: {
@@ -322,5 +344,34 @@ const COURSE_DATA = {
   'ガルフストリームパーク': { dir: 'L', loops: { 'ダ': [1810.5, 273.7, 100.6] }, src: ['http://www.jairs.jp/contents/courses/us.html', 'https://en.wikipedia.org/wiki/Gulfstream_Park', 'https://wcms.drf.com/news/gulfstream-changes-two-run-distances-including-fountain-youth'],
     d: {
       'ダ1800': { lp: 'ダ', st: 'main', ch: null, c1: 100.6, fc: '1コーナー', cn: 4, area: 'ゴール板（計時開始点）' }
+    } },
+  '水沢': { dir: 'R', loops: { 'ダ': [1200, 245, 72] }, src: ['https://ja.wikipedia.org/wiki/水沢競馬場', 'https://japanracing.jp/en/racing/go_racing/local_racecourses/n08.html', 'https://www.iwatekeiba.or.jp/mizu_01'],
+    d: {
+      'ダ1300': { lp: 'ダ', st: 'main', ch: null, c1: 172, fc: '1コーナー', cn: 4, area: 'ホームストレッチの中ほど、ゴールの100m手前' },
+      'ダ1400': { lp: 'ダ', st: 'main', ch: null, c1: 272, fc: '1コーナー', cn: 4, area: 'ホームストレッチの4コーナー寄りの端、直線の入口付近（1300mのスタートより100m後ろ）' },
+      'ダ1600': { lp: 'ダ', st: 'pocket', ch: null, c1: 150, fc: '4コーナー', cn: 5, area: '4コーナー奥のポケット' },
+      'ダ1800': { lp: 'ダ', st: 'main', ch: null, c1: 72, fc: '3コーナー', cn: 6, area: 'バックストレッチの3コーナー手前' },
+      'ダ1900': { lp: 'ダ', st: 'main', ch: null, c1: 172, fc: '3コーナー', cn: 6, area: 'バックストレッチの中ほど' },
+      'ダ2000': { lp: 'ダ', st: 'main', ch: null, c1: 272, fc: '3コーナー', cn: 6, area: 'バックストレッチの2コーナー寄り' },
+      'ダ2500': { lp: 'ダ', st: 'main', ch: null, c1: 172, fc: '1コーナー', cn: 8, area: 'ホームストレッチのゴール100m手前と推定' },
+      'ダ850': { lp: 'ダ', st: 'main', ch: null, c1: 322, fc: '3コーナー', cn: 2, area: '向正面（バックストレッチ）の2コーナー出口付近' }
+    } },
+  '笠松': { dir: 'R', loops: { 'ダ': [1100, 201, 37] }, src: ['https://dic.nicovideo.jp/a/%E7%AC%A0%E6%9D%BE%E7%AB%B6%E9%A6%AC%E5%A0%B4', 'https://ja.wikipedia.org/wiki/笠松競馬場', 'https://japanracing.jp/cn/common/pdf/cn_nar_course_04.pdf'],
+    d: {
+      'ダ1400': { lp: 'ダ', st: 'pocket', ch: 99, c1: 337, fc: '1コーナー', cn: 4, area: '4コーナーの奥、ホームストレッチを延ばした小さなシュート（ポケット）' },
+      'ダ1580': { lp: 'ダ', st: 'pocket', ch: null, c1: 180, fc: '4コーナー', cn: 5, area: '3・4コーナーの外へ斜めに伸びる引き込み線（3コーナー奥のポケット）の先端' },
+      'ダ1600': { lp: 'ダ', st: 'pocket', ch: null, c1: 200, fc: '4コーナー', cn: 5, area: '1580mと同じ引き込み線で、20m奥から発走していた（2026年3月29日まで）' },
+      'ダ1800': { lp: 'ダ', st: 'main', ch: null, c1: 187, fc: '3コーナー', cn: 6, area: '向正面の真ん中より少し2コーナー寄り' },
+      'ダ1900': { lp: 'ダ', st: 'main', ch: null, c1: 287, fc: '3コーナー', cn: 6, area: '2コーナーの終わり付近、向正面の入口（800mと同じ地点）' },
+      'ダ2500': { lp: 'ダ', st: 'pocket', ch: 99, c1: 337, fc: '1コーナー', cn: 8, area: '1400mと同じ4コーナー奥のポケット（ホームストレッチの延長上）' },
+      'ダ800': { lp: 'ダ', st: 'main', ch: null, c1: 287, fc: '3コーナー', cn: 2, area: '向正面の入口、2コーナーを出たところ（2コーナーの終わり付近）' }
+    } },
+  '姫路': { dir: 'R', loops: { 'ダ': [1200, 230, 120] }, src: ['https://ja.wikipedia.org/wiki/姫路競馬場', 'https://japanracing.jp/en/racing/go_racing/local_racecourses/n18.html', 'https://keibaniki.com/entry/coursegaido-himeji'],
+    d: {
+      'ダ1400': { lp: 'ダ', st: 'main', ch: null, c1: 320, fc: '1コーナー', cn: 4, area: 'ホームストレッチの入口付近（4コーナー出口から約30m、ゴール手前200m）' },
+      'ダ1500': { lp: 'ダ', st: 'pocket', ch: 70, c1: 420, fc: '1コーナー', cn: 4, area: '4コーナー奥の引き込み線（ポケット）' },
+      'ダ1800': { lp: 'ダ', st: 'main', ch: null, c1: 120, fc: '3コーナー', cn: 6, area: '向正面（バックストレッチ）の3コーナー手前' },
+      'ダ2000': { lp: 'ダ', st: 'main', ch: null, c1: 320, fc: '3コーナー', cn: 6, area: '向正面（バックストレッチ）の2コーナー出口付近' },
+      'ダ800': { lp: 'ダ', st: 'main', ch: null, c1: 320, fc: '3コーナー', cn: 2, area: '向正面（バックストレッチ）の2コーナー出口付近' }
     } }
 };
