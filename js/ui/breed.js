@@ -70,15 +70,17 @@ function breedView() {
   if (!mares.find(m => m.id === S.ui.bMare)) S.ui.bMare = (mares.find(m => canBreed(m).ok) || mares[0]).id;
   const m = S.horses[S.ui.bMare];
   const strip = `<div class="mare-strip" role="group" aria-label="繁殖牝馬">${mares.map(x => { const c = canBreed(x); return `<button class="mchip" type="button" data-a="mare" data-id="${x.id}" aria-pressed="${x.id === m.id}"><b>${esc(x.nm)}</b><span>${ageOf(x)}歳 ・ 父 ${esc(H(x.si)?.nm || '—')}</span><span>${x.preg ? `受胎済み（父 ${esc(H(x.preg.si)?.nm)}）` : c.ok ? '種付けできます' : esc(season ? c.why : '空胎')}</span></button>`; }).join('')}</div>`;
-  let rows = sireFilter(stallionList().filter(s => s.id !== m.id)).map(s => { const pv = preview(s.id, m.id); return { s, pv, e: expectOf(s, m, pv) }; });
+  const sl = stallionList();   // 伝える力の位置（sireBvPos）にも渡す（1頭ごとに作り直さない）
+  let rows = sireFilter(sl.filter(s => s.id !== m.id)).map(s => { const pv = preview(s.id, m.id); return { s, pv, e: expectOf(s, m, pv) }; });
   const sort = S.ui.bSort || 'match';
-  rows.sort((a, b) => sort === 'fee' ? feeOf(b.s) - feeOf(a.s) : sort === 'pot' ? overall(b.s) - overall(a.s) : sort === 'dist' ? a.s.d - b.s.d : (a.pv.F >= .25) - (b.pv.F >= .25) || b.e.p.grd - a.e.p.grd || b.e.ov - a.e.ov);
-  if (!S.ui.bSire || !standsNow(H(S.ui.bSire)) || S.ui.bSire === m.id) S.ui.bSire = (rows.find(r => r.pv.F < .25) || rows[0] || {}).s?.id || null;
+  // 相性の良い順は、近親（CLOSE_KIN）を下に置く。初めに選ぶ種牡馬も近親でない馬（近親も選べば付けられる）
+  rows.sort((a, b) => sort === 'fee' ? feeOf(b.s) - feeOf(a.s) : sort === 'pot' ? overall(b.s) - overall(a.s) : sort === 'dist' ? a.s.d - b.s.d : (a.pv.F >= CLOSE_KIN) - (b.pv.F >= CLOSE_KIN) || b.e.p.grd - a.e.p.grd || b.e.ov - a.e.ov);
+  if (!S.ui.bSire || !standsNow(H(S.ui.bSire)) || S.ui.bSire === m.id) S.ui.bSire = (rows.find(r => r.pv.F < CLOSE_KIN) || rows[0] || {}).s?.id || null;
   const sortSel = `<select id="bsort" data-c="bsort" aria-label="並び替え">${[['match', '相性の良い順'], ['fee', '種付け料の高い順'], ['pot', '能力の高い順'], ['dist', '適距離の短い順']].map(([k, l]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const list = `${sireFilterBar(sortSel)}
     <ul class="slist">${rows.map(({ s, pv, e }) => {
-      const kind = sireKind(s), bad = pv.F >= .25;
-      const badges = [bad ? '<span class="chip bad">近親</span>' : `<span class="chip">見込み ${letter(e.ov)}・重賞級 ${pctFine(e.p.grd)}</span>`, `<span class="chip">伝える力 ${sireBvPos(s).g}</span>`, pv.miracle ? '<span class="chip gold">奇跡の血量</span>' : '', pv.nicks.length ? '<span class="chip turf">ニックス</span>' : '', pv.out ? '<span class="chip turf">アウトブリード</span>' : '', pv.divB ? '<span class="chip turf">血の多様さ</span>' : '', !bad && pv.F >= .0625 ? '<span class="chip warn">近交注意</span>' : ''].join('');
+      const kind = sireKind(s), bad = pv.F >= CLOSE_KIN;
+      const badges = [bad ? `<span class="chip bad">近親・近交係数${pctStr(pv.F)}</span>` : '', `<span class="chip">見込み ${letter(e.ov)}・重賞級 ${pctFine(e.p.grd)}</span>`, `<span class="chip">伝える力 ${sireBvPos(s, sl).g}</span>`, pv.miracle ? '<span class="chip gold">奇跡の血量</span>' : '', pv.nicks.length ? '<span class="chip turf">ニックス</span>' : '', pv.out ? '<span class="chip turf">アウトブリード</span>' : '', pv.divB ? '<span class="chip turf">血の多様さ</span>' : '', !bad && pv.F >= .0625 ? '<span class="chip warn">近交注意</span>' : ''].join('');
       return `<li><button class="srow" type="button" data-a="sire" data-id="${s.id}" aria-pressed="${s.id === S.ui.bSire}">
         <span class="sname">${esc(s.nm)}${kindChip(kind, s)}</span>
         ${sireGrades(s)}
@@ -91,19 +93,28 @@ function breedView() {
 
 // 小さい確率も見分けられるように（G1級は安い種牡馬で0.3%、一流で3%ほど）
 const pctFine = p => p < 0.001 ? '0.1%未満' : p < 0.1 ? `${(p * 100).toFixed(1)}%` : `${Math.round(p * 100)}%`;
+// 近交で仔が下がる分（配合の見込みに入っている）: 全能力 −30×近交係数（genetics.js の foalGenes）、体質 −80×近交係数と、血量25%超のクロスでさらに −6（breeding.js の hlAdj）
+const inbredDrop = pv => ({ g: 30 * pv.F, hl: -hlAdj({ ...pv, out: false }) });
+// 近い順のクロス（父方と母方の両方に出る祖先）を2つまで。「キタサンブラック 1×2」
+const crossShort = pv => pv.crosses.filter(c => c.both).slice(0, 2).map(c => `${H(c.id)?.nm || '?'} ${c.s.join('・')}×${c.d.join('・')}`).join('・');
 
 // 種牡馬の一覧: 頭数・種付け料の幅、伝える力、標準の繁殖牝馬との仔の見込み（種付け料で何が買えるか）、前年のリーディング、系統・適距離・能力。
 // canMate なら行から配合診断へ移れる
+// 種牡馬は SIRE_PAGE 頭ずつ見せる（「さらに見る」で S.ui.sShow を増やす。並べ替えを変えると戻す）。仔の見込み（expectOf）は見せる行だけ計る
+// （並べ替えには使わない）。伝える力の位置（sireBvPos）には種牡馬の表を渡す。前は全部の種牡馬で見込みを計り、伝える力の位置も1頭ごとに種牡馬の表を作り直していて、
+// ライバルの種牡馬が200頭（全部で400頭）になると開くのに約1.1秒かかった（配合の画面も同じ）
+const SIRE_PAGE = 50;
 function sireCatalog(canMate) {
   const all = stallionList(), sort = SSORT.some(([k]) => k === S.ui.sSort) ? S.ui.sSort : 'fee', ref = refMare();
-  const info = new Map(sireFilter(all).map(s => { const o = expectOf(s, ref, REF_PV); return [s, { o, p: sireBvPos(s), price: foalPrice(s, ref, o), lead: leadOf(s) }]; }));
+  const info = new Map(sireFilter(all).map(s => [s, { p: sireBvPos(s, all), lead: leadOf(s) }]));
   const key = { fee: s => -feeOf(s), cheap: s => feeOf(s), pot: s => -overall(s), bv: s => -info.get(s).p.v, lead: s => info.get(s).lead ? info.get(s).lead.rank : 1e9, dist: s => s.d, young: s => -s.by };
   const rows = [...info.keys()].sort((a, b) => key[sort](a) - key[sort](b) || feeOf(b) - feeOf(a) || a.by - b.by);
   const n = k => all.filter(s => sireKind(s) === k).length, fees = all.map(feeOf).filter(f => f > 0);
   const kinds = ['now', 'ovs', 'legend', 'own', 'rv'].filter(k => n(k)).map(k => `${KIND_JP[k]} ${n(k)}頭`).join('・');
   const sortSel = `<select id="ssort" data-c="ssort" aria-label="並び替え">${SSORT.map(([k, l]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  const body = rows.map(s => {
-    const kind = sireKind(s), { o, p, price, lead } = info.get(s);
+  const show = Math.max(SIRE_PAGE, S.ui.sShow || 0), left = rows.length - show;
+  const body = rows.slice(0, show).map(s => {
+    const kind = sireKind(s), { p, lead } = info.get(s), o = expectOf(s, ref, REF_PV), price = foalPrice(s, ref, o);
     return `<tr><td><button class="linkish" type="button" data-a="horse" data-id="${s.id}"><b>${esc(s.nm)}</b></button> ${kindChip(kind, s)}</td>
       <td class="n">${sireFee(s)}</td><td>${bvCell(p)}</td>
       <td class="n"><i class="lt ${letter(o.ov)}">${letter(o.ov)}</i> ${Math.round(o.ov)}</td><td class="n">${pctFine(o.p.grd)}</td><td class="n">${pctFine(o.p.g1)}</td><td class="n">${yen(price.p)}</td>
@@ -114,17 +125,19 @@ function sireCatalog(canMate) {
   const lt = S.leadLast ? `${S.leadLast.y}年` : '前年';
   return `<h2 class="sec">種牡馬の一覧<small>${all.length}頭（${kinds}）・種付け料 ${fees.length ? `${yen(Math.min(...fees))}〜${yen(Math.max(...fees))}` : '—'}${rows.length < all.length ? ` ・ 条件に合うのは${rows.length}頭` : ''}</small></h2>
     ${sireFilterBar(sortSel)}
-    ${rows.length ? `<div class="tbl-wrap"><table class="tb stb"><thead><tr><th>馬名</th><th>種付け料</th><th>伝える力</th><th title="標準の繁殖牝馬との仔の素質の平均">仔の平均</th><th>重賞級</th><th>G1級</th><th title="仔が1歳のセールに出たときの中央の見込み">1歳の値段</th><th title="${lt}の種牡馬リーディング（産駒の本賞金）の順位。▲▼は1月の見直しで種付け料が動いた">${lt}</th><th>生年</th><th>系統</th><th>適距離</th><th>能力</th><th>総合</th>${canMate ? '<th></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>`
+    ${rows.length ? `<div class="tbl-wrap"><table class="tb stb"><thead><tr><th>馬名</th><th>種付け料</th><th>伝える力</th><th title="標準の繁殖牝馬との仔の素質の平均">仔の平均</th><th>重賞級</th><th>G1級</th><th title="仔が1歳のセールに出たときの中央の見込み">1歳の値段</th><th title="${lt}の種牡馬リーディング（産駒の本賞金）の順位。▲▼は1月の見直しで種付け料が動いた">${lt}</th><th>生年</th><th>系統</th><th>適距離</th><th>能力</th><th>総合</th>${canMate ? '<th></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>
+      ${left > 0 ? `<p style="margin:8px 0 0"><button class="btn" type="button" id="siremore" data-a="siremore">さらに${Math.min(SIRE_PAGE, left)}頭を見る（あと${left}頭）</button></p>` : ''}`
       : '<p class="small muted">この条件の種牡馬はいません。</p>'}
     <p class="small muted" style="margin:8px 0 0"><b>伝える力</b>は仔に伝える能力の見立て（総合で何点。仔の素質の平均は父と母の伝える力の平均だけ上がります）。棒と等級は種付けできる種牡馬の中での位置で、S は上位5%・A は20%まで・B は45%まで・C は70%まで・D は90%まで。2026年の種牡馬と名馬の伝える力は2026年の種付け料で決まっていて、そのあと種付け料が動いても変わりません。
       <b>仔の平均・重賞級・G1級・1歳の値段</b>は、いまの繁殖牝馬セールの牝馬（平均）と配合したときの見込みです（1歳の値段は、見立てが平均どおりのときのセールの中央。セールは、1歳で出せて審査を通るセールのうち相場のいちばん高いセール。セレクトは名牝の仔か血統の良い仔、セレクションは父の種付け料100万円以上で値打ちの高い仔）。
-      種付け料は毎年1月に、前の年の産駒の成績（種牡馬リーディング）で見直します（1年に±30%ほどまで。2026年も供用されている名馬も。ほかの時代を越えた名馬は変わりません）。
-      能力はスピード・スタミナ・パワー・瞬発力・根性・賢さの順で、走ったときの力（総合は得意な距離・馬場での力）。2026年の種牡馬の能力は競走成績から決まった式で付けた値です。「名馬」は時代を越えて種付けできる実在の名種牡馬、ライバルの種牡馬は引退したライバルのうち種牡馬の条件を満たした馬です。</p>`;
+      種付け料は毎年1月に、前の年の産駒の成績（種牡馬リーディング）で見直します（1年に±30%ほどまで。時代を越えた名馬は変わりません）。
+      能力はスピード・スタミナ・パワー・瞬発力・根性・賢さの順で、走ったときの力（総合は得意な距離・馬場での力）。2026年の種牡馬の能力は競走成績から決まった式で付けた値です。「名馬」（時代を越えた名馬）は、もう供用されていない（引退した・死んだ）実在の名種牡馬で、時代を越えて種付けできます。2026年も供用されている名馬（キタサンブラック・イクイノックスなど9頭）は、ゲームの中でやめるまで2026年の種牡馬です。ライバルの種牡馬は引退したライバルのうち種牡馬の条件を満たした馬です。</p>`;
 }
 
 function diagPanel(m, s) {
   if (!s) return '<section class="diag" id="diag"><p class="muted">種牡馬を選んでください。</p></section>';
-  const pv = preview(s.id, m.id), e = expectOf(s, m, pv), c = canBreed(m, s, pv), ds = H(m.si);
+  const pv = preview(s.id, m.id), e = expectOf(s, m, pv), c = canBreed(m, s), ds = H(m.si);
+  const close = pv.F >= CLOSE_KIN, dr = inbredDrop(pv), xs = crossShort(pv);
   const bonusTxt = Object.entries(pv.bonus).filter(([, v]) => v > 0).map(([k, v]) => `${STAT_JP[k]}+${v}`).join('　');
   // 全能力に足す分（奇跡の血量・アウトブリード・血の多様さ）
   const allTxt = [pv.miracle ? '奇跡の血量 +2' : '', pv.out ? `アウトブリード +${OUTBREED.all}（体質も +${OUTBREED.hl}）` : '', pv.divB ? `血の多様さ +${pv.divB}（4代の16頭に${pv.div}系統）` : ''].filter(Boolean).join('　');
@@ -147,7 +160,9 @@ function diagPanel(m, s) {
       <div><dt>距離</dt><dd>${distRange(e.d)}</dd></div><div><dt>馬場</dt><dd>${surfStr(e.t)}</dd></div>
       <div><dt>成長</dt><dd>${growthName(e.gr)}寄り</dd></div><div><dt>気性 / 体質</dt><dd>${temperStr(e.tm)} / ${healthStr(e.hl)}</dd></div>
     </dl>
-    <div><p class="eyebrow" style="margin-bottom:6px">インブリード ・ 近交係数 ${pctStr(pv.F)}</p>${crossList(pv)}</div>
+    <div><p class="eyebrow" style="margin-bottom:6px">インブリード ・ 近交係数 ${pctStr(pv.F)}</p>${crossList(pv)}
+      ${close ? `<p class="warnline" style="margin-top:6px">近親配合です（親子・全きょうだいに当たる近さ）。近交の分 全能力 −${dr.g.toFixed(1)}・体質 −${Math.round(dr.hl)} を上の見込みに入れています</p>`
+        : dr.g >= 0.1 || dr.hl >= 1 ? `<p class="small muted" style="margin:6px 0 0">近交の分 全能力 −${dr.g.toFixed(1)}・体質 −${Math.round(dr.hl)}（上の見込みに入っています）</p>` : ''}</div>
     ${pv.nicks.length ? `<div><p class="eyebrow" style="margin-bottom:6px">ニックス</p><ul class="nicks">${pv.nicks.map(n => `<li>◆ ${esc(n.nm)}</li>`).join('')}</ul></div>` : ''}
     ${bonusTxt ? `<p class="small" style="margin:0"><b>配合ボーナス</b>　${bonusTxt}</p>` : ''}
     ${allTxt ? `<p class="small" style="margin:0"><b>全能力</b>　${allTxt}</p>` : ''}
@@ -156,7 +171,7 @@ function diagPanel(m, s) {
     <div class="diag-foot">
       <div><small>種付け料</small><b>${sireFee(s)}</b></div>
       <div><small>受胎率（1回）</small><b>${Math.round(conceiveRate(m) * 100)}%</b></div>
-      <button class="btn primary" type="button" data-a="breed" data-arm="もう一度押して確定" ${c.ok ? '' : 'disabled'}>種付けする</button>
+      <button class="btn primary" type="button" data-a="breed" data-arm="${close ? esc(`近交係数${pctStr(pv.F)}${xs ? `（${xs}）` : ''}の近親配合。もう一度押して確定`) : 'もう一度押して確定'}" ${c.ok ? '' : 'disabled'}>種付けする</button>
     </div>
     ${c.ok ? `<p class="small muted" style="margin:0">種付け料は受胎したときに払い、早期の胚の死滅・流産・死産・生まれてまもない死のときは払い戻されます（受胎確認後払い）。いまから6月まで毎月付けると、受胎の見込み 約${Math.round(fertOutlook(m, S.year, S.month).conc * 100)}%・生きた仔が生まれる見込み 約${Math.round(fertOutlook(m, S.year, S.month).live * 100)}%（早期の胚の死滅・流産・死産を引いた分）。付けた月の11か月後ほどに生まれます。</p>` : `<p class="warnline">${esc(c.why)}</p>`}
   </section>`;

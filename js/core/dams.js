@@ -53,11 +53,11 @@ function anonReg(cid, d) {
   Object.defineProperties(d, { id: hide(id), da: hide(d.dam ? '~' + id : d.dl || null), sx: hide('F') });   // dl: 母が名牝（名簿の牝馬。damLink）
   ANON.map.set(id, d);
 }
-const anonSig = () => `${S.nid}|${S.rv ? S.rv.nid : 0}|${(S.market || []).length}|${Object.keys(S.ext || {}).length}|${S.mareSale ? S.mareSale.lots.length : 0}`;
+const anonSig = () => `${S.nid}|${S.rv ? S.rv.nid : 0}|${(S.market || []).length}|${Object.keys(S.ext || {}).length}|${S.mareSale ? S.mareSale.lots.length : 0}${S.act ? `|${S.act.w}:${S.act.lots.length}` : ''}`;   // S.act: 現役馬の市場（local.js）
 // 同じ id の馬が2か所にいるとき（ライバルの世界を作り直したときなど）は H と同じ順で勝つように、後から入れる（自分の馬が最後）
 function anonScan() {
   ANON.sig = anonSig();
-  const roots = [...(S.mareSale ? S.mareSale.lots : []), ...Object.values(S.ext || {}), ...rvAll(), ...(S.market || []), ...Object.values(S.horses)];
+  const roots = [...(S.mareSale ? S.mareSale.lots : []), ...Object.values(S.ext || {}), ...rvAll(), ...(S.market || []), ...(S.act ? S.act.lots : []), ...Object.values(S.horses)];
   for (const h of roots) { let cid = h.id; for (let d = h.dam; d && d.nm; d = d.dam) { anonReg(cid, d); cid = '~' + cid; } }
 }
 function anonSync() { if (ANON.S !== S || ANON.rv !== S.rv) { ANON.map.clear(); ANON.S = S; ANON.rv = S.rv; anonScan(); } }

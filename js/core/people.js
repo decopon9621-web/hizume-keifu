@@ -256,14 +256,14 @@ function assignJockeys(rc, F) {
   const y = ppYear(), taken = new Set(), jk = new Map();   // 出走馬 → 騎手（出走馬の形を崩さないよう、決まるまで外に持つ）
   const loc = rc.extra ? (rc.abroad ? 'abroad' : 'nar') : null;
   for (const r of F) {
-    if (!r.mine) continue;
+    if (!r.mine || r.local) continue;   // 南関東の所属の自分の馬はその場の主戦（makeField の lj）
     const h = S.horses[r.hid]; if (!h || !h.jk) continue;
     const j = y.jkById.get(h.jk), ok = j && !taken.has(j.id) ? jkCanRide(h, rc, j) : { ok: false, why: j ? '自分のほかの馬に騎乗' : '引退' };
     if (ok.ok) { jk.set(r, j); taken.add(j.id); } else r.jkMiss = { want: j ? j.ab : '', why: ok.why };
   }
   // 頼んでいない（頼んだ騎手が乗れない）自分の馬は、厩舎の予定の騎手（出走登録の画面に出したのと同じ）
   for (const r of F) {
-    if (!r.mine || jk.has(r)) continue;
+    if (!r.mine || r.local || jk.has(r)) continue;
     const h = S.horses[r.hid], j = h ? stableJockey(h, rc, taken) : null;
     if (j) { jk.set(r, j); taken.add(j.id); }
   }
@@ -397,6 +397,7 @@ function trPick(blk, z, key, kind = null) {
 const horseZ = h => ((S && S.horses[h.id] && h.ev != null ? h.ev : overall(h)) - 65) / 9;
 // 自分の馬の調教師（なければ所属から選ぶ。おまかせの印 trA）
 function ensureTrainer(h) {
+  if (h.loc && h.st === 'train') return locTrainer(h);   // 南関東の所属（local.js。JRA の調教師は h.loc.jtr に残す）
   if (h.tr && trGet(h.tr)) return trGet(h.tr);
   const blk = h.block || (S && S.block) || ENTRY_BLOCK_DEFAULT, t = trPick(blk, horseZ(h), h.id, trKindOf(h));
   h.tr = t.id; if (h.trA === undefined) h.trA = true; h.block = t.blk;
@@ -488,14 +489,27 @@ function ownerOf(h) {
 function locBuild(w) {
   const U = (...k) => ppU('loc', ...k), at = (a, ...k) => a[Math.floor(U(...k) * a.length)];
   const silk = (...k) => { const c1 = Math.floor(U(...k, 1) * SILK_COLORS.length); let c2 = Math.floor(U(...k, 2) * (SILK_COLORS.length - 1)); if (c2 >= c1) c2++; return { c1, c2, p: Math.floor(U(...k, 3) * PATTERNS.length) }; };
-  const nar = {};
+  // 前の版と同じ人（所属ごとに騎手8・調教師10、地方の馬主150）は、前と同じ順に名前を引く（あとで引く JRA の人の名前がずれないように）。
+  // 実際の人数まで足す人（LOC_NAR_N・LOC_N.narOw）は、使った名前の写しで引き、写しは w.used に戻さない（前の版のセーブの名前を変えない）
+  const nar = {}, more = { jk: [], tr: [] };
   for (const b of NAR_BLOCKS) {
     const jk = Array.from({ length: LOC_N.jk }, (_, i) => ({ nm: ppName(w, U(b, 'j', i) < 0.1 ? 'F' : 'M', `nj${b}${i}`) }));
     const tr = Array.from({ length: LOC_N.tr }, (_, i) => ({ nm: ppName(w, U(b, 't', i) < 0.05 ? 'F' : 'M', `nt${b}${i}`) }));
     nar[b] = { jk, tr };
   }
   ppAbbrev(NAR_BLOCKS.flatMap(b => nar[b].jk)); ppAbbrev(NAR_BLOCKS.flatMap(b => nar[b].tr));   // 略名は地方の中で重ならないように
-  const narOw = Array.from({ length: LOC_N.narOw }, (_, i) => ({ nm: U('no', i) < 0.85 ? ppName(w, U('no', i, 's') < 0.85 ? 'M' : 'F', `no${i}`) : '有限会社' + at(PP_SUR, 'no', i, 'c') + '牧場', silk: silk('no', i) }));
+  const w2 = { ...w, used: new Set(w.used) };
+  for (const b of NAR_BLOCKS) {
+    const [nj, nt] = LOC_NAR_N[b] || [LOC_N.jk, LOC_N.tr];   // 実際の人数（data/people.js）
+    for (let i = LOC_N.jk; i < nj; i++) { const p = { nm: ppName(w2, U(b, 'j', i) < 0.1 ? 'F' : 'M', `nj${b}${i}`) }; nar[b].jk.push(p); more.jk.push(p); }
+    for (let i = LOC_N.tr; i < nt; i++) { const p = { nm: ppName(w2, U(b, 't', i) < 0.05 ? 'F' : 'M', `nt${b}${i}`) }; nar[b].tr.push(p); more.tr.push(p); }
+  }
+  // 足した人の略名: 地方のだれかと名字が同じなら名前の1文字目を足す（前からいる人の略名は変えない）
+  for (const k of ['jk', 'tr']) { const sur = new Map(); for (const b of NAR_BLOCKS) for (const p of nar[b][k]) { const s = p.nm.split(' ')[0]; sur.set(s, (sur.get(s) || 0) + 1); } for (const p of more[k]) { const [s, g] = p.nm.split(' '); p.ab = sur.get(s) > 1 ? s + g[0] : s; } }
+  const owOld = 150, owName = (ww, i) => U('no', i) < 0.85 ? ppName(ww, U('no', i, 's') < 0.85 ? 'M' : 'F', `no${i}`) : '有限会社' + at(PP_SUR, 'no', i, 'c') + '牧場';
+  const narOw = Array.from({ length: owOld }, (_, i) => ({ nm: owName(w, i), silk: silk('no', i) }));
+  for (const n of w.used) w2.used.add(n);   // 前の版と同じ馬主の名前と重ならないように
+  for (let i = owOld; i < LOC_N.narOw; i++) narOw.push({ nm: owName(w2, i), silk: silk('no', i) });
   // 海外: 騎手・調教師は「頭文字.名字」（韓国は「名字・名前」）。名字はその国の組み合わせの1つ目から7割
   const abroad = {};
   for (const c of Object.keys(ABROAD_COUNTRIES)) {
@@ -519,7 +533,7 @@ function localPeople(rc, taken) {
     lab = from[pickU(from.map(x => x[1]), rnd())][0]; P = L.abroad[lab]; ow = pick(P.ow); all = from.flatMap(([c]) => L.abroad[c].jk);
   } else {
     const home = NAR_HOME[rc.venue] || rc.venue;
-    lab = NAR_BLOCKS[pickU(NAR_BLOCKS.map(b => b === home ? 6 : NAR_SOUTH.has(b) && NAR_SOUTH.has(home) ? 1 : 0.25), rnd())]; P = L.nar[lab]; ow = pick(L.narOw); all = NAR_BLOCKS.flatMap(b => L.nar[b].jk);
+    lab = NAR_BLOCKS[pickU(NAR_BLOCKS.map(b => b === home ? 6 : rc.loc ? (NAR_SOUTH.has(b) && locOpen(rc, b) ? 1 : 0) : NAR_SOUTH.has(b) && NAR_SOUTH.has(home) ? 1 : 0.25), rnd())]; P = L.nar[lab]; ow = pick(L.narOw); all = NAR_BLOCKS.flatMap(b => L.nar[b].jk);
   }
   // 騎手は同じ所属・国から。みな乗っていれば、そのレースに来るほかの所属・国の騎手から
   const nameOf = p => p.ab || p.nm, ok = p => !taken.has(nameOf(p)), free = P.jk.filter(ok), more = all.filter(ok);

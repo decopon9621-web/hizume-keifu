@@ -2,7 +2,7 @@
 // 数は js/core/leading.js（ゲームで走らせたJRAのレース。種牡馬は種付け料の見直しと同じ数え方）
 'use strict';
 
-const LD_VIEWS = [...LD_KINDS, ['rt', 'レーティング'], ['me', '自分の牧場']];
+const LD_VIEWS = [...LD_KINDS, ['rt', 'レーティング'], ['gr', '重賞の勝ち馬'], ['me', '自分の牧場']];
 const LD_SHOW = 50;   // 表に出す数（「すべて」で全部）
 const ldPct = v => (v * 100).toFixed(1) + '%';
 // 列: [鍵, 見出し, 値（行の数の部分 x）, 書き方]。勝率・連対率は出走が少ない行を後ろに並べる
@@ -61,19 +61,23 @@ function ldSummary(k, y) {
   const jra = PROGRAM.filter(p => !p.extra).length;
   const who = { j: '騎手', t: '調教師', o: '馬主', b: '生産者', s: '種牡馬' }[k];
   return k === 's' ? `産駒が走った種牡馬 ${cnt.toLocaleString('ja-JP')}頭。ライバルと自分の馬の成績（地方・海外のレースを含む。種付け料の見直しと同じ数え方）`
-    : `ゲームで走らせたJRAのレース ${n.toLocaleString('ja-JP')}（1年の番組 ${jra.toLocaleString('ja-JP')}レースのうち、自分の馬か名前のあるライバルが出たレース）・${who} ${cnt.toLocaleString('ja-JP')}`;
+    : `ゲームで走らせたJRAのレース ${n.toLocaleString('ja-JP')}（1年の番組 ${jra.toLocaleString('ja-JP')}レース。名前のない馬だけのレースも走らせる）・${who} ${cnt.toLocaleString('ja-JP')}`;
 }
 
 function recordsView() {
+  // 中央（JRA）と地方（narrecords.js）の切り替え。地方の始め方では地方が先
+  if (typeof nlRecordsView === 'function' && ldSide() === 'nar') return `<h2 class="sec">成績・リーディング（地方）<small>騎手・調教師は勝利数、馬主・生産者・種牡馬は賞金の順（NAR の全国リーディングと同じ）。名前を押すと年ごとの成績と馬が見られます。あなたの牧場は金色、いまの地方の所属の馬の主戦騎手・厩舎・自家の種牡馬は緑です</small></h2>${ldSideSeg()}${nlRecordsView()}`;
+  const side = typeof ldSideSeg === 'function' ? ldSideSeg() : '';
   const k = LD_VIEWS.some(v => v[0] === S.ui.ldK) ? S.ui.ldK : 'j';
   const seg = `<div class="seg ld-seg" role="group" aria-label="表の種類">${LD_VIEWS.map(([v, l]) => `<button class="seg-b" type="button" data-a="ldk" data-v="${v}" aria-pressed="${k === v}">${l}</button>`).join('')}</div>`;
   const head = `<h2 class="sec">成績・リーディング<small>騎手・調教師は勝ち数、馬主・生産者・種牡馬は本賞金の順。名前を押すと年ごとの成績と馬が見られます。あなたの牧場は金色、いまの主戦騎手・預けている調教師・自家の種牡馬は緑。名前の横の「自3」は、その年にあなたの馬に乗った（預けた）出走の数です</small></h2>`;
-  if (k === 'me') return head + seg + ldFarmView();
-  if (k === 'rt') return `<h2 class="sec">成績・レーティング<small>JPN サラブレッドランキングと同じ形で、その年に得たレーティング（ポンド）の最高値を、年齢・芝ダート・距離の区分ごとに並べます。あなたの馬は金色です。</small></h2>${seg}${rtView()}`;
+  if (k === 'me') return head + side + seg + ldFarmView();
+  if (k === 'gr') return `<h2 class="sec">成績・重賞の勝ち馬<small>年ごとの重賞（JRA・交流重賞・海外の大レース）の勝ち馬・騎手・調教師・タイム。名前を押すと馬の詳細が見られます</small></h2>${side}${seg}${rrView()}`;
+  if (k === 'rt') return `<h2 class="sec">成績・レーティング<small>JPN サラブレッドランキングと同じ形で、その年に得たレーティング（ポンド）の最高値を、年齢・芝ダート・距離の区分ごとに並べます。あなたの馬は金色です。</small></h2>${side}${seg}${rtView()}`;
   const years = [S.year, ...(S.ldH || []).map(x => x.y).filter(y => y !== S.year).sort((a, b) => b - a)];
   const y = years.includes(+S.ui.ldY) ? +S.ui.ldY : S.year;
   const chips = years.map(v => `<button class="fchip" type="button" data-a="ldy" data-v="${v}" aria-pressed="${v === y}">${v === S.year ? `${v}年（${S.month}月まで）` : `${v}年`}</button>`).join('');
-  return `${head}${seg}<div class="filters" role="group" aria-label="年">${chips}</div>
+  return `${head}${side}${seg}<div class="filters" role="group" aria-label="年">${chips}</div>
     <p class="small muted" style="margin:0 0 8px">${ldSummary(k, y)}${y !== S.year ? `。過去の年は上位${LD_TOP}とあなたに関わる行だけを残しています` : ''}</p>
     ${ldTableHtml(k, y)}
     <p class="small muted" style="margin:8px 0 0">勝率・連対率で並べるときは、出走${LD_RATE_MIN}回未満を後ろにします。本賞金は1〜5着の賞金（馬主の取り分を引く前）。${k === 'j' || k === 't' ? '騎手・調教師を選ぶ画面の「昨年の勝ち数・リーディング」は、JRAの全レースを見込んだ名簿の数字で、この表（走らせたレースだけ）とは違います。' : ''}${k === 'b' ? '生産者の名前は架空です。' : ''}</p>`;
@@ -139,6 +143,28 @@ function ldFarmView() {
 // ---- レーティング（rating.js）: その年に得た最高値を、年齢（2歳・3歳・4歳以上）・芝ダート・距離の区分（S・M・I・L・E）ごとに ----
 // 日本（JPN サラブレッドランキング）は100以上で、日本の馬の海外のレースも、外国馬は日本のレースだけ。世界（ロンジン・ワールドベストレースホースランキング）は115以上
 const RT_SHOW = 50;
+// ---- 重賞の勝ち馬（S.rr。leading.js の rrNote）: 年を選んで、番組の順に ----
+function rrView() {
+  const names = Object.keys(S.rr || {}), years = [...new Set(names.flatMap(nm => rrRows(nm).map(r => r.y)))].sort((a, b) => b - a);
+  if (!years.length) return '<p class="muted">まだ記録がありません。重賞が終わると、ここに勝ち馬が残ります。</p>';
+  const y = years.includes(+S.ui.rrY) ? +S.ui.rrY : years[0];
+  const chips = years.map(v => `<button class="fchip" type="button" data-a="rry" data-v="${v}" aria-pressed="${v === y}">${v === S.year ? `${v}年（${S.month}月まで）` : `${v}年`}</button>`).join('');
+  const list = names.map(nm => ({ nm, r: rrRows(nm).find(r => r.y === y), p: PROGRAM.find(q => q.nm === nm) })).filter(x => x.r)
+    .sort((a, b) => (a.p ? a.p.wk : 99) - (b.p ? b.p.wk : 99) || (a.p && b.p ? a.p.md.localeCompare(b.p.md) : 0) || a.nm.localeCompare(b.nm));
+  const g1 = x => x.p && (x.p.g === 'G1' || x.p.g === 'Jpn1');
+  const body = list.map(x => {
+    // id の馬は、名前も合うときだけその馬（ライバルの世界を作り直すと、同じ id が別の馬になる）。名前は「実名で表示」に合わせる
+    const h0 = x.r.id ? H(x.r.id) : null, h = h0 && [h0.nm, h0.nm0, h0.rn].some(n => n && (rrClean(n) === x.r.hn || rrClean(n) === x.r.rn)) ? h0 : null;
+    const nm = h && h.nm ? h.nm : S.ui.realNm && x.r.rn ? x.r.rn : x.r.hn;
+    const day = x.p ? `${+x.p.md.slice(0, 2)}/${+x.p.md.slice(2)}` : '';
+    return `<tr class="${x.r.me ? 'me' : ''}"><td class="small">${day}</td><td class="nm">${g1(x) ? '<b>' : ''}${esc(x.nm)}${g1(x) ? '</b>' : ''}${x.p ? ` <span class="small muted">${esc(gradeText(x.p))}・${esc(x.r.course || `${x.p.venue}${x.p.sf}${x.p.dist}`)}</span>` : ''}</td>
+      <td>${h ? `<button class="linkish" type="button" data-a="horse" data-id="${esc(x.r.id)}">${esc(nm)}</button>` : esc(nm)}</td><td class="small">${esc(x.r.jk)}</td><td class="small">${esc(x.r.tr)}</td><td class="n small">${x.r.tm ? fmtTime(x.r.tm) : '—'}</td></tr>`;
+  }).join('');
+  return `<div class="filters" role="group" aria-label="年">${chips}</div>
+    <p class="small muted" style="margin:0 0 8px">${y}年：${list.length}レース。GⅠ（JpnI・海外のG1）はずっと、ほかの重賞は${RR_KEEP}年分を残します。名前のない馬の勝ちも残ります</p>
+    <div class="tbl-wrap ld-wrap"><table class="tb ld-tb"><thead><tr><th>日</th><th class="nm">レース</th><th>勝ち馬</th><th>騎手</th><th>調教師</th><th class="n">タイム</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 function rtView() {
   const years = rtYears(), y = years.includes(+S.ui.rtY) ? +S.ui.rtY : S.year, t = rtTable(y);
   const sc = S.ui.rtSc === 'world' ? 'world' : 'jpn', a = RT_AGES.some(([v]) => v === S.ui.rtA) ? S.ui.rtA : '4', sf = S.ui.rtSf === 'ダ' ? 'ダ' : '芝', fm = !!S.ui.rtFm;

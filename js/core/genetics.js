@@ -140,10 +140,12 @@ const relWord = r => r < 0.35 ? '血統だけ' : r < 0.55 ? '低' : r < 0.75 ? '
 // bvGrade は全部の馬の中の等級で、種牡馬はほとんどB〜Dになり種付け料の差が見えないので、種牡馬どうしではこちらで比べる
 const SIRE_CUT = [[0.05, 'S'], [0.2, 'A'], [0.45, 'B'], [0.7, 'C'], [0.9, 'D'], [1, 'E']];
 let sireBvMemo = { k: null, a: [] };
-function sireBvPos(s) {
-  const list = stallionList(), k = `${S ? `${S.year}|${S.nid}|${S.gv || 0}` : ''}|${list.length}`;
+// list: 種付けできる種牡馬（何百頭ぶんを続けて引くときに渡す。stallionList は1回に数ミリ秒かかり、種牡馬の一覧で400頭ぶん作ると0.9秒ほどかかっていた）
+function sireBvPos(s, list = stallionList()) {
+  const k = `${S ? `${S.year}|${S.nid}|${S.gv || 0}` : ''}|${list.length}`;
   if (sireBvMemo.k !== k) sireBvMemo = { k, a: list.map(x => ovOf(ebvOf(x).v)).sort((p, q) => q - p) };
-  const a = sireBvMemo.a, v = ovOf(ebvOf(s).v), above = a.filter(x => x > v + 1e-9).length, pct = (above + 0.5) / Math.max(1, a.length);
+  // 一覧にいない種牡馬（引退した・海外の豪州だけの馬など）が一覧のいちばん下より低いと、pct が1を超えて等級が引けなかった（足した小さな牧場の種牡馬で出た）
+  const a = sireBvMemo.a, v = ovOf(ebvOf(s).v), above = a.filter(x => x > v + 1e-9).length, pct = Math.min(1, (above + 0.5) / Math.max(1, a.length));
   return { v, pct, g: SIRE_CUT.find(([c]) => pct <= c)[1], lo: a[a.length - 1] ?? v, hi: a[0] ?? v };
 }
 

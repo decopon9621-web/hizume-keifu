@@ -29,6 +29,16 @@ const ACT = {
   skip: () => skipWeeks(),
   horse: el => openHorse(el.dataset.id),
   mkinfo: el => queueModal(() => showHorse(S.market.find(x => x.id === el.dataset.id))),
+  loan: () => { if (locLoan()) { render(); save(); toast(`銀行から${yen(LOC_LOAN.amt)}の融資を受けました（年${LOC_LOAN.rate * 100}%・5年で、毎週返します）`); } },   // 地方の始め方（core/local.js）
+  // 現役馬の市場（core/local.js の actLots・actBuy）
+  actinfo: el => { const h = actLots().find(x => x.id === el.dataset.id); if (h) queueModal(() => showHorse(h)); },
+  actbuy: el => {
+    const r = actBuy(el.dataset.id, S.ui.locAt && S.ui.locAt.act);
+    if (r === 'money') { toast('資金が足りません', 'bad'); return; }
+    if (!r) return;
+    render(); save(); queueModal(() => showHorse(r.id));
+    toast(`${r.nm}を購入しました。${r.loc.at}の${r.loc.tr}厩舎に入ります（厩舎は馬の頁で替えられます）`);
+  },
   close: () => closeModal(),
   mare: el => { S.ui.bMare = el.dataset.id; render(); },
   sire: el => { S.ui.bSire = el.dataset.id; render(); if (window.innerWidth < 900) { const d = $('#diag'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
@@ -38,6 +48,7 @@ const ACT = {
   bsurf: el => { S.ui.bSurf = el.dataset.v; render(); },
   bdist: el => { S.ui.bDist = el.dataset.v; render(); },
   bview: el => { S.ui.bView = el.dataset.v; render(); },
+  siremore: () => { S.ui.sShow = Math.max(SIRE_PAGE, S.ui.sShow || 0) + SIRE_PAGE; render(); },   // 種牡馬の一覧をさらに見る（breed.js）
   sirepick: el => { S.ui.bSire = el.dataset.id; S.ui.bView = 'mate'; render(); const d = $('#diag'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   breed: () => doBreed(),
   auto: () => { if (cardNow()) return; const n = rotAll(); render(); save(); toast(`${n}頭を調教師の予定に戻しました（「自分で決める」の馬はそのまま）`); },
@@ -60,6 +71,7 @@ const ACT = {
   rsg: el => { const f = rsOf(), v = el.dataset.v; f.g = f.g.includes(v) ? f.g.filter(x => x !== v) : [...f.g, v]; f.n = RS_DEF.n; render(); },
   rsset: el => { const f = rsOf(); f[el.dataset.k] = el.dataset.v; f.n = RS_DEF.n; render(); },
   rsmore: () => { rsOf().n += RS_DEF.n; render(); },
+  lotmore: el => { lotMore(el.dataset.k); render(); },   // セールの上場馬をさらに見る（market.js）
   rsreset: () => { S.ui.rs = { ...RS_DEF, hid: rsOf().hid }; render(); },
   rsfor: el => { S.ui.rs = { ...rsOf(), hid: el.dataset.id, fit: true, n: RS_DEF.n }; S.ui.tab = 'race'; S.ui.raceView = 'search'; if (modalOn) { MQ.length = 0; closeModal(); } render(); window.scrollTo(0, 0); save(); },
   buyMare: el => { buyMare(el.dataset.id); if (modalOn) closeModal(); },
@@ -79,19 +91,50 @@ const ACT = {
   reveal: el => { if (!lastRep) return; for (const [i, r] of lastRep.races.entries()) if (el.dataset.i === 'all' || +el.dataset.i === i) r.seen = true; showReport(lastRep); },   // 映像を見ずに結果を出す
   rskip: () => { if (replay && !replay.done) replay.finish(); else closeModal(); },
   continue: el => { if (modalOn) { MQ.length = 0; closeModal(); } el.disabled = true; loadSave(el.dataset.v); },
+  slot: el => { if (!S && slotSwitch(el.dataset.v)) renderTitle(); },   // タイトル: 中央と地方のセーブを切り替える（save.js）
   cv: el => { S.ui.cvV = el.dataset.v; S.ui.cvK = null; render(); },
   ck: el => { S.ui.cvK = el.dataset.v; render(); },
   demo: () => demoRace(),
   lastrep: () => { if (lastRep) queueModal(() => showReport(lastRep)); },
   rview: el => { S.ui.raceView = el.dataset.v; render(); scrollToWeek(); save(); },
+  // 地方（南関東）: 今週のレースの選び（おまかせ・休み・レース）と転厩（core/local.js・ui/local.js）
+  locent: el => { const h = S.horses[el.dataset.id]; if (!h || !h.loc) return; if (!locSet(h.id, el.dataset.v)) { toast('出馬投票を済ませたので、今週は変えられません', 'bad'); return; } render(); save(); },
+  // 自分の馬（JRA・地方）の海外の招待競走の相談に答える（core/expedition.js の tripAnswer。JRA の馬は出走タブの「出走登録」、地方の馬は「地方」から）
+  tripinv: el => { const h = tripInvPress(el.dataset.id, el.dataset.k, el.dataset.v); if (!h) return; render(); save(); toast(el.dataset.v === 'yes' ? `${h.nm}を招待競走に登録しました` : `${h.nm}は招待を見送ります`); },
+  locmove: el => {
+    const h = S.horses[el.dataset.id]; if (!h) return;
+    const from = h.loc ? h.loc.at : null, at = (S.ui.locAt && S.ui.locAt[h.id]) || locMoveDefault(h);   // 地方の馬は門別 ⇄ 南関東の移籍（ui/local.js）
+    if (!locMove(h, at, { tr: S.ui.locTr && S.ui.locTr[h.id] })) { toast(from ? '移籍できませんでした' : '転厩できませんでした', 'bad'); return; }
+    if (S.ui.locAt) delete S.ui.locAt[h.id];
+    if (S.ui.locTr) delete S.ui.locTr[h.id];
+    S.ui.raceView = 'local'; render(); save(); showHorse(h.id);
+    toast(`${h.nm}が${at}へ${from ? '移籍' : '転厩'}しました（${h.loc.g ? locGradeText(h) : ''}・${locPtsText(h)}）`);
+  },
+  // 地方の馬を JRA へ移籍（core/locjra.js・ui/locjra.js）
+  jramove: el => {
+    const h = S.horses[el.dataset.id]; if (!h || !h.loc) return;
+    const from = h.loc.at, r = jraMove(h);
+    if (!r) { toast('JRA へ移籍できませんでした', 'bad'); return; }
+    S.ui.raceView = 'entry'; render(); save(); showHorse(h.id);
+    toast(`${h.nm}が${from}から JRA の${r.tr.nm}厩舎へ移籍しました（${LV_JP[r.lv] || '未勝利'}・${LOC_JRA.wait}週後から出走できます）`);
+  },
   schedf: el => { S.ui.schedF = el.dataset.v; render(); },
-  rvage: el => { S.ui.rvAge = el.dataset.v; render(); },
+  rvage: el => { S.ui.rvAge = el.dataset.v; S.ui.rvShow = 0; render(); },
+  rvnar: el => { S.ui.rvNar = el.dataset.v; S.ui.rvShow = 0; render(); },   // ライバルのタブの地方の地区（rivals.js）
+  rvmore: () => { S.ui.rvShow = Math.max(RV_SHOW, S.ui.rvShow || 0) + RV_SHOW; render(); },
   // 成績タブ: 表の種類・年・並べ方（同じ列をもう一度押すと逆順）・すべて表示・人の成績
   ldk: el => { S.ui.ldK = el.dataset.v; S.ui.ldS = 'rank'; S.ui.ldA = false; S.ui.ldAll = false; render(); },
   ldy: el => { S.ui.ldY = +el.dataset.v; render(); },
+  rry: el => { S.ui.rrY = +el.dataset.v; render(); },   // 重賞の勝ち馬の年（records.js の rrView）
   ldsort: el => { const v = el.dataset.v; if ((S.ui.ldS || 'rank') === v) S.ui.ldA = !S.ui.ldA; else { S.ui.ldS = v; S.ui.ldA = false; } render(); },
   ldall: () => { S.ui.ldAll = !S.ui.ldAll; render(); },
   ldwho: el => openWho(el.dataset.k, el.dataset.id),
+  // 成績タブの中央と地方の切り替えと、地方の表（narrecords.js）: 表の種類・年・地区・人の成績
+  ldside: el => { S.ui.ldSide = el.dataset.v; S.ui.ldS = 'rank'; S.ui.ldA = false; S.ui.ldAll = false; render(); },
+  nlk: el => { S.ui.nlK = el.dataset.v; S.ui.ldS = 'rank'; S.ui.ldA = false; S.ui.ldAll = false; render(); },
+  nly: el => { S.ui.nlY = +el.dataset.v; render(); },
+  nlc: el => { S.ui.nlC = el.dataset.v; S.ui.ldAll = false; render(); },
+  nlwho: el => openNlWho(el.dataset.k, el.dataset.id),
   // 成績タブのレーティング: 年・日本と世界・年齢・芝ダート・牝馬だけ・すべて表示
   rty: el => { S.ui.rtY = +el.dataset.v; render(); },
   rtsc: el => { S.ui.rtSc = el.dataset.v; S.ui.rtAll = false; render(); },
@@ -144,10 +187,23 @@ document.addEventListener('change', e => {
   else if (el.dataset.c === 'jockey') { const h = S.horses[el.dataset.id]; if (h) { if (el.value === 'auto') delete h.jk; else h.jk = el.value; rotDone(h); const j = jkGet(h.jk); toast(j ? `${h.nm}の主戦に${j.nm}騎手を頼みました` : `${h.nm}の騎手を厩舎に任せました`); } }
   else if (el.dataset.c === 'trainer') { const h = S.horses[el.dataset.id]; if (h) { const t = setTrainer(h, el.value); render(); save(); showHorse(h.id); if (t) toast(`${h.nm}の調教師を${t.nm}（${t.blk}）にしました`); } }
   else if (el.dataset.c === 'bsort') { S.ui.bSort = el.value; render(); }
-  else if (el.dataset.c === 'ssort') { S.ui.sSort = el.value; render(); }
+  else if (el.dataset.c === 'ssort') { S.ui.sSort = el.value; S.ui.sShow = null; render(); }
   else if (el.dataset.c === 'mssort') { S.ui.msSort = el.value; render(); }
   else if (el.dataset.c === 'dmsort') { S.ui.dmSort = el.value; render(); }
+  else if (el.dataset.c === 'ysort') { S.ui.ySort = el.value; render(); }   // セールの若駒の並べ替えと牡牝（market.js の lotView）
+  else if (el.dataset.c === 'ysx') { S.ui.ySx = el.value; render(); }
+  else if (el.dataset.c === 'locmtr') { (S.ui.locTr ||= {})[el.dataset.id] = el.value === 'auto' ? null : el.value; showHorse(el.dataset.id); }   // 移籍・転厩の先の厩舎（ui/local.js の locMoveView）
+  else if (el.dataset.c === 'loctr') { const h = S.horses[el.dataset.id]; if (h) { const msg = locTrainerSet(h, el.value); render(); save(); showHorse(h.id); if (msg) toast(msg); } }   // 預ける南関東の厩舎（core/local.js）
+  else if (el.dataset.c === 'locat') {   // 転厩する場・現役馬の行き先（ui/local.js）。地方の始め方では、市場の行き先が新しく入る馬の預け先の既定（S.home）にもなる
+    (S.ui.locAt ||= {})[el.dataset.id] = el.value;
+    if (el.dataset.id === 'act') { if (narMode() && LOC_ALL.includes(el.value)) S.home = el.value; render(); save(); } else showHorse(el.dataset.id);
+  }
+  else if (el.dataset.c === 'lat') {   // 地方の始め方の育成馬の預ける競馬場（ui/horse.js。その場の名簿にない厩舎はおまかせに戻す）
+    const h = S.horses[el.dataset.id];
+    if (h && LOC_ALL.includes(el.value)) { h.lat = el.value; if (h.ltr && !locTrainerOf(h.lat, h.ltr)) delete h.ltr; render(); save(); showHorse(h.id); }
+  }
   else if (el.dataset.c === 'ng') updateNgPreview();
+  else if (el.dataset.c === 'ngm') updateNgMode();   // 始め方と地元（title.js）
   else if (el.dataset.c === 'impfile') { const f = el.files && el.files[0]; el.value = ''; if (f) importPick(f); }
   else if (el.dataset.c === 'exphint') { S.ui.noExpHint = !el.checked; save(); }
   else if (el.dataset.c === 'allrep') { S.ui.allReplays = el.checked; save(); }
@@ -185,6 +241,7 @@ let started = false;
 
 function start(data) {
   if (started) return; started = true;
+  slotInit(data && data.S);   // 中央と地方のどちらの組か（タイトルの「続きから」と、このブラウザ・claude.ai の読み。save.js）。最初の描画の前に
   // 公開し直しで戻ったゲームは、そのときの元のセーブと、含んでいる claude.ai の版を引き継ぐ（前の形の控えなら、このブラウザの最後のセーブから）。
   // 勝負服の番号は、前のページの表（codes）から直す
   if (data && data.S) {
@@ -197,6 +254,56 @@ function start(data) {
   hotStale(data);   // 前のページで別のタブに追い越されていたら、このタブは保存をやめて聞く（save.js）
   // レースの映像のファイルは、タイトルが出たあと手のすいた時に裏で読む（js/ui/fxload.js。index.html では読まない。絵は映像を開くときに戻す）
   setTimeout(() => { if (typeof fxVideoPreload === 'function') fxVideoPreload(); }, 1500);
+  pwaStart();
+}
+
+// ホーム画面に追加して遊ぶ版（tools/artifact.pl が dist/pages の index.html にだけ hizume-sw の印を入れる。claude.ai の公開ページと手元の index.html には入らない）:
+// ゲームのファイルを全部この端末に取っておき（pwa/sw.js）、通信がなくても遊べるようにする。
+// 新しい版は裏で取ってきて、タイトル画面でまだ何もさわっていないときだけ入れ替える（1回読み直す）。遊んでいる途中・牧場名を打ちかけ・
+// セーブファイルを読み込み中などでは替えず、「開き直すと入れ替わります」と出す（開き直すまで、いまの版のファイルだけを使う）
+function pwaStart() {
+  const m = document.querySelector('meta[name="hizume-sw"]');
+  if (!m || !('serviceWorker' in navigator) || window.top !== window.self) return;
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  let touched = false, told = false, reloading = false, lastCheck = Date.now();
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { capture: true, once: true });
+  // 入れ替わったら読み直す（はじめて入れたときは読み直さない）
+  sw.addEventListener('controllerchange', () => { if (!had || reloading) return; reloading = true; location.reload(); });
+  sw.addEventListener('message', e => { if (e.data && e.data.type === 'probe' && e.data.login) pwaLogin(); });
+  const swap = reg => {
+    if (!reg.waiting || !sw.controller) return;
+    if (!S && !touched) reg.waiting.postMessage('skipWaiting');   // ほかのタブで遊んでいる途中なら、sw.js が入れ替えずに待つ
+    else if (!told) { told = true; toast('新しい版を取ってきました。アプリを閉じて開き直すと入れ替わります'); }
+  };
+  const track = (reg, w) => { if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') swap(reg); }); };
+  sw.register(m.content).then(reg => {
+    track(reg, reg.installing); swap(reg);
+    reg.addEventListener('updatefound', () => track(reg, reg.installing));
+    reg.update().catch(() => {});
+    // ホーム画面のアプリは、開き直さずに前の続きから戻ることが多いので、戻ったときにも新しい版を確かめる（1時間に1回まで）
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 3600e3) return;
+      lastCheck = Date.now(); reg.update().then(() => swap(reg)).catch(() => {});
+    });
+  }).catch(() => { /* 入れられないブラウザ: ふつうのページとして遊ぶ */ });
+  sw.ready.then(reg => {
+    if (!reg.active) return;
+    reg.active.postMessage('probe');   // ログインの期限が切れていないか（切れていたら pwaLogin）
+    // はじめて開いたとき（sw.js が入る前）に読んだ字（Google Fonts）も取っておく
+    const urls = performance.getEntriesByType('resource').map(r => r.name).filter(u => /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u));
+    if (urls.length) reg.active.postMessage({ type: 'fonts', urls });
+  });
+  // スマホの空きが少ないときに、取っておいたファイルやセーブごと消されにくくする
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
+}
+// ログインし直すボタン: 置き場のログイン（Cloudflare Access・ベーシック認証）の期限が切れていると新しい版を取ってこられない（いまの版のまま遊べる）。
+// login.html は sw.js がさわらないので、ブラウザのいつものログインになり、済むとゲームに戻る
+function pwaLogin() {
+  if (document.getElementById('pwa-login')) return;
+  const el = document.createElement('div'); el.className = 't'; el.id = 'pwa-login';
+  el.innerHTML = '置き場のログインの期限が切れています（いまの版のまま遊べます）。 <button type="button" class="btn">ログインし直す</button>';
+  el.querySelector('button').addEventListener('click', () => { saveSync(); location.href = 'login.html'; });
+  $('#toast').appendChild(el); setTimeout(() => el.remove(), 15000);
 }
 // ページを閉じる・隠れるとき: まだ書いていない変更を、このブラウザにすぐ書く（0.5秒の待ちのあいだに閉じても失わない）
 window.addEventListener('pagehide', () => saveSync());

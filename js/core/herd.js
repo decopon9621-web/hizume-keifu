@@ -15,11 +15,11 @@ const HERD = { birth: 1.15, live: 0.77, elig: 0.98, age: [3, 20], keep: 8, feeSd
 
 // 群れ（地域 rg。JRA は ''）の牝馬と上限。群れのある地域（香港は生産をしない）。
 // 群れの上限は、1世代の頭数から決まる（herdNeed）: 毎年 世代の頭数 × birth の仔が要り、どの群れも毎春、付けられる牝馬にはみな付けて（herdCover）、
-// 1頭あたり live × elig しか生まれないので、JRA は 500 × 1.15 ÷ (0.77 × 0.98) ＝ 762 → 770頭（10頭の単位に切り上げ。
+// 1頭あたり live × elig しか生まれないので、JRA は 1000 × 1.15 ÷ (0.77 × 0.98) ＝ 1,524 → 1,530頭（10頭の単位に切り上げ。2026年12月に1世代を500頭から1000頭にする前は770頭。
 // 実際の日本も、2024年に種付けした牝馬10,890頭から翌年に生まれた仔は8,233頭で75.6%）。
 // 上限は群れが際限なく大きくならない（保存が重くならない）ためのもので、仔の数に足りる頭数より大きくはしない。JRA の上限は herdCap が持つ（rivals.js の rvNewYear も herdCap を使う。RV.mares（700）は、JRA に群れがあるかの印として rvRetire が見るだけ）。
-// 地方・海外の群れの上限（RG の mares）は、同じ式の頭数より少し多い（地方 40頭の世代に61頭 → 70頭、米国・欧州 16頭に25頭 → 30頭、豪州 10頭に16頭 → 20頭、
-// 韓国 6頭に10頭 → 10頭、中東 4頭に7頭 → 8頭）。小さな群れほど年ごとの揺れが大きいので、この余裕は残す（多く生まれた仔は世代に入らない）
+// 地方・海外の群れの上限（RG の mares）は、同じ式の頭数より少し多い（地方 40頭の世代に61頭 → 70頭、米国・欧州 40頭に61頭 → 76頭、豪州 25頭に38頭 → 48頭、
+// 韓国 15頭に23頭 → 29頭、中東 10頭に15頭 → 19頭。海外は2026年12月に1世代を2.5倍に）。小さな群れほど年ごとの揺れが大きいので、この余裕は残す（多く生まれた仔は世代に入らない）
 const herdNeed = n => n * HERD.birth / (HERD.live * HERD.elig);
 const HERD_CAP = Math.ceil(herdNeed(RV.perCrop) / 10) * 10;
 const herdOf = (rg = '') => rvAll().filter(h => h.st === 'mare' && (h.rg || '') === rg);
@@ -64,8 +64,11 @@ function feeTargets(ms, pool, rg = '') {
 }
 // 牝馬 m に付ける種牡馬: 候補の人気の重みに、種付け料が目安 f0（feeTargets）にどれだけ近いか（対数で正規分布）を掛けて引く。
 // 父と同じ馬・その年の上限（books が cap 頭）に達した馬・近すぎる馬（血縁係数1/8以上。2×2のクロスより濃い）は付けない
-function mateSire(m, pool, books, cap, f0) {
-  const ws = pool.map(x => x.s.id === m.si || x.s.id === m.id || (books.get(x.s.id) || 0) >= cap ? 0 : x.w * Math.exp(-(Math.log(Math.max(10, feeNow(x.s)) / f0) ** 2) / (2 * HERD.feeSd ** 2)));
+// wc: 目安 f0 ごとの重みの覚え（herdCover の1回の中。目安は種付け料の並びの値なので、1,500頭の群れでも百通りほど。前は牝馬ごとに全部の種牡馬の重みを計り直していた）
+function mateSire(m, pool, books, cap, f0, wc = null) {
+  let w0 = wc && wc.get(f0);
+  if (!w0) { w0 = pool.map(x => x.w * Math.exp(-(Math.log(Math.max(10, feeNow(x.s)) / f0) ** 2) / (2 * HERD.feeSd ** 2))); if (wc) wc.set(f0, w0); }
+  const ws = pool.map((x, i) => x.s.id === m.si || x.s.id === m.id || (books.get(x.s.id) || 0) >= cap ? 0 : w0[i]);
   let sum = ws.reduce((a, b) => a + b, 0);
   for (let t = 0; t < 10 && sum > 0; t++) {
     const i = pickU(ws, rnd()), s = pool[i].s;
@@ -125,10 +128,10 @@ function herdCover(rg, y) {
       if (kin(s.id, m.id) < 0.125) { ownOf.set(m, s); i++; }
     }
   }
-  const books = new Map(), cap = Math.ceil(n * HERD.book) + 2;
+  const books = new Map(), cap = Math.ceil(n * HERD.book) + 2, wc = new Map();
   let got = 0;
   for (const [m, f] of cov) {
-    const s = ownOf.get(m) || mateSire(m, pool, books, cap, f); if (!s) continue;
+    const s = ownOf.get(m) || mateSire(m, pool, books, cap, f, wc); if (!s) continue;
     books.set(s.id, (books.get(s.id) || 0) + 1);
     const p = fertSeason(m, s, y, d0.get(m));
     if (ownOf.has(m)) { s.bk.h++; if (p && !p.lx) s.bk.c++; }   // c: 生きた仔が生まれる（種付け料を払う）
@@ -203,7 +206,7 @@ const shuffled = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.
 function rvHerdCrop(by) {
   S.rv.pend ||= [];
   const foals = [];
-  for (const [, da, si] of takePend(by)) { const m = H(da), s = studOf(si); if (m && s) foals.push(herdFoal(s, m, by)); }
+  for (const [, da, si, , drawn] of takePend(by)) { const m = H(da), s = studOf(si); if (m && s) { const h = herdFoal(s, m, by); if (drawn) h.ls = 1; foals.push(h); } }   // drawn: 見なかったセールに上場した仔（herdSkipSale）
   for (const h of rvAll().filter(x => x.st === 'young' && !x.rg && x.by <= by)) {
     if (h.by < by) { rvJoinCrop(h); continue; }   // 前の年の残り（ふつうはない）
     delete S.rv.list[h.id]; foals.push(h);
@@ -215,12 +218,21 @@ function rvHerdCrop(by) {
   const crop = rvMakeCrop(by, 1, RV.perCrop, foals, slots);
   return { crop, herd: foals.length, rsv: rsv.length, short: slots - foals.length, dams: new Set([...foals, ...rsv].map(h => h.da)).size };
 }
-// 地方・海外の新しい世代（world.js の rgNewYear から）。所属は母と同じ場・国が多い。足りない分（群れができるまで）は名前のない母の仔
+// 地方・海外の新しい世代（world.js の rgNewYear から）。所属は母と同じ場・国が多い。足りない分（群れができるまで）は名前のない母の仔。
+// 海外のセリに出て買われなかった群れの仔（herdUnsold。st 'young'）も入る。頭数が多ければ、セリに出なかった仔から外す（セリに出て買われなかった仔はライバルになる。JRA と同じ）
 function rgHerdCrop(rg, by) {
   const foals = [];
-  for (const [, da, si] of takePend(by, rg)) { const m = H(da), s = studOf(si); if (m && s) foals.push(herdFoal(s, m, by, rg)); }   // studOf: 海外の型の父は仮の能力の写し（world.js）
+  for (const [, da, si, , drawn] of takePend(by, rg)) { const m = H(da), s = studOf(si); if (m && s) { const h = herdFoal(s, m, by, rg); if (drawn) h.ls = 1; foals.push(h); } }   // studOf: 海外の型の父は仮の能力の写し（world.js）。drawn: 見なかったセリに上場した仔（ovsHerdSkip）
+  for (const h of rvAll().filter(x => x.st === 'young' && x.rg === rg && x.by <= by)) { delete S.rv.list[h.id]; if (h.by === by) foals.push(h); }   // 前の年の残り（ふつうはない）は消す
   shuffled(foals);
+  foals.sort((a, b) => (b.ls || 0) - (a.ls || 0));
   return rgMakeCrop(rg, by, 1, 0, foals.slice(0, RG[rg].perCrop));
+}
+// 海外のセリの1歳に出す群れの仔（地域 rg、生年 by の、まだ上場していない仔）から、母の値打ちの順位の得点で1つ選ぶ（q が大きいほど良い母の仔。若駒のセールの lotPick と同じ重み）。番号か −1
+function herdPendPick(pend, q) {
+  const ok = [], v = [];
+  pend.forEach((p, i) => { const m = H(p[1]); if (m && studOf(p[2])) { ok.push(i); v.push(mareWorth(m)); } });
+  return ok.length ? ok[pickU(rankZ(v).map(z => Math.exp(q * z)), rnd())] : -1;
 }
 // 年の初めの知らせの、母の内訳
 const herdNote = c => `群れの繁殖牝馬${c.dams}頭の仔${c.herd + c.rsv}頭${c.rsv ? `（うち${c.rsv}頭は春の2歳のセールに上場）` : ''}${c.short ? `・名前のない母の仔${c.short}頭` : ''}`;
@@ -228,11 +240,21 @@ const herdNote = c => `群れの繁殖牝馬${c.dams}頭の仔${c.herd + c.rsv}�
 // ---- 若駒のセール（season.js の makeMarketHorse・sales.js の closeSales） ----
 // 若駒のセールごとの群れの仔の選び方: 母の値打ちの順位の得点 z（rankZ。上の何頭かの名牝に引っ張られない）に e^(q × z) の重み。セールの格（セレクト・セレクションと千葉は良い母、セプテンバー・オータム・九州・八戸は地味な母）に合わせ、
 // 値段の中間と平均が、ゲームを始めた年にも5〜10年回した世界でも実際の2026年に近くなるように決めた（tools/test.js の「若駒のセールの値段」と「年が進んでも若駒と繁殖牝馬の値段が上がりつづけない」。
-// 父の種付け料の範囲は MK の minFee・maxFee）
-const LOT_Q = { select1: 0.2, select0: 0.2, selection: 0.2, summer: 0.1, september: -0.6, autumn: -0.7, kyushu: -0.5, hachinohe: -0.4, breezeup: 0, training: 0, chiba: 0.3 };
+// 父の種付け料の範囲は MK の minFee・maxFee）。
+// 上場を実際の14分の1にして（season.js の SALE_SCALE）、1つの世代から1年に約4割を順に引く（戻さない。九州 → 八戸 → セレクト → セレクション → サマー → セプテンバー → オータム）ようになったので、
+// 1年の順に引いた値段で合わせ直した（tools/test.js の「1年の順に上場馬を引いた値段」。新しい世界を種を変えて12回で、頭数の多いセールの中間と平均が実際の 0.91〜1.07倍。
+// 前の値 select 0.2・summer 0.1・september −0.6 では、セレクト1歳 0.84〜0.87倍・当歳 0.70〜0.81倍・サマー 0.84〜0.88倍だった）。
+// 2026年12月に JRA の1世代を1000頭（群れ1,530頭。牝馬は世代の約1,500位まで群れに入るので、群れの下の方が弱くなる）・上場を7分の1にして、もう一度合わせた
+// （新しい世界12個（種11〜22）で、中間と平均が実際の 0.91〜1.04倍。前の値 select0 0.7・selection 0.2・september −0.45・autumn −0.7 では、セレクション 0.93倍・セプテンバー 0.83〜0.87倍・オータム 0.85〜0.88倍）。
+// 同じ月に実在の国内の種牡馬を 206 → 280頭にして（群れの種付け料の目安に安い種牡馬が入り、群れの仔の父が全体に安くなった）、下のセールをもう一度合わせた
+// （新しい世界4個（種13〜16）で、セプテンバー・オータム・九州・八戸・ブリーズアップ・トレーニング・千葉の中間が実際の 0.90〜1.06倍。前の値 september −0.25・autumn −0.1・kyushu −0.5・
+// hachinohe −0.4・breezeup 0・training 0・chiba 0.3 では 0.79〜0.92倍で、ブリーズアップ・トレーニングが 0.72・0.73倍）
+const LOT_Q = { select1: 0.6, select0: 0.75, selection: 0.35, summer: 0.45, september: 0.15, autumn: 0.1, kyushu: 0.05, hachinohe: 0.1, breezeup: 0.5, training: 0.55, chiba: 0.6 };
 // 現役の名牝（群れの名牝）の仔は、セレクトセールにだけ、ほかの仔の LOT_FAME 倍の重みで出る（実際も、G1を勝った牝馬の仔はセレクトに出るか、生産者のクラブ馬・自分の馬になる。
-// 2026年のセレクト1歳の全体と名牝の仔でない馬の中間・平均の差から、名牝の仔は上場の5%ほど。群れの牝馬の約7%が名牝で、セレクトの重みで選ばれやすいので3割に）
-const LOT_FAME = 0.3;
+// 2026年のセレクト1歳の全体と名牝の仔でない馬の中間・平均の差から、名牝の仔は上場の5%ほど。群れの牝馬の約7%が名牝で、セレクトの重みで選ばれやすいので、前は3割。
+// セレクトの選び方を強めた（LOT_Q 0.6・0.7）ので、名牝の仔が上場の約1割に増えた。0.15 で約3〜6%。
+// 1世代1000頭（群れが倍で、名牝の割合が半分）・上場を7分の1にしたあとは、0.15 で約1〜4%に減ったので 0.2（新しい世界12個で4.1〜4.9%）
+const LOT_FAME = 0.2;
 // セール k に合う仔を1頭選ぶ（pairs [母, 父] の番号）。父の種付け料がセールの範囲にない仔は選ばない。いなければ −1
 function lotPick(pairs, k) {
   const c = MK[k], ok = [], q = [], w = [];
@@ -267,13 +289,27 @@ function herdLot(k) {
     delete S.rv.list[h.id];
     return rsvLot(h);
   }
-  const pend = (S.rv.pend || []).filter(p => p[0] === by && !p[3]), j = lotPick(pend.map(p => [H(p[1]), H(p[2])]), k);
+  const pend = (S.rv.pend || []).filter(p => p[0] === by && !p[3] && !p[4]), j = lotPick(pend.map(p => [H(p[1]), H(p[2])]), k);
   if (j < 0) return null;
   const p = pend[j];
   S.rv.pend.splice(S.rv.pend.indexOf(p), 1);
   const h = makeFoal(studOf(p[2]), H(p[1]), by);
   h.hd = 1;
   return h;
+}
+// 上場馬を作らないまま閉じた若駒のセール（市場を見ないで進めた週。sales.js の closeSales）: 上場したはずの仔を、作ったときと同じ選び方で群れの仔から選び、
+// 印 p[4] を付ける（そのあとの若駒のセールと2歳の取り分けには出ず、世代になるときはセールに出た仔 ls と同じ扱い）。
+// 上場は世代の約4割なので、見た週と見なかった週で、そのあとのセールに残る仔（値段）が変わらないように（前は見なかったセールは仔を抜かなかった）
+function herdSkipSale(s) {
+  if (!S.rv) return;
+  for (const k of s.mk || []) {
+    const c = MK[k], by = S.year - c.age; if (c.age >= 2) continue;   // 2歳は1月に取り分けた仔（herdRsvDone で世代に加わる）
+    for (let i = 0; i < c.n; i++) {
+      const pend = (S.rv.pend || []).filter(p => p[0] === by && !p[3] && !p[4]), j = lotPick(pend.map(p => [H(p[1]), H(p[2])]), k);
+      if (j < 0) break;
+      pend[j][4] = 1;
+    }
+  }
 }
 // 取り分けた2歳の仔を、上場馬（自分の馬と同じ形。育成の運まで分かっている）にする
 function rsvLot(h) {
@@ -286,7 +322,7 @@ function herdUnsold(h, id = null) {
   if (!S.rv) return null;
   const x = { id: id || 'r' + (S.rv.nid++), nm: h.nm, sx: h.sx, by: h.by, gy: h.gy ?? h.by, si: h.si, da: h.da, g: h.devDone || !h.ed ? h.g.slice() : h.g.map((v, i) => abAdd(v, h.ed[i])), d: h.d,
     t: h.t, gr: h.gr, tm: h.tm, hl: h.hl, mud: h.mud, ca: h.ca, coat: h.coat, gbv: h.bv, dg: h.dg, bvd: h.bvd, ...(h.xb ? { xb: h.xb } : {}), ...(h.mat != null ? { mat: h.mat } : {}),
-    xp: 0, st: 'young', fat: 0, r: emptyRec(), hist: [], gwH: [], block: rnd() < 0.5 ? '美浦' : '栗東', ls: 1 };   // ls: セールに出た仔
+    xp: 0, st: 'young', fat: 0, r: emptyRec(), hist: [], gwH: [], ...(h.hrg ? { rg: h.hrg } : { block: rnd() < 0.5 ? '美浦' : '栗東' }), ls: 1 };   // ls: セールに出た仔。hrg: 海外のセリに出た海外の群れの仔（その地域の世代に入る。rgHerdCrop）
   S.rv.list[x.id] = x; x.bv = rvBv(x);
   if (ageOf(x) >= 2) rvJoinCrop(x, !!id);
   return x;

@@ -14,6 +14,8 @@ function fxJockey(cv, mo, opt = {}) {
   let W = 300, H = 200, dpr = 1, F = 200, yH = 80, yH0 = 80, who = opt.who ?? fxJockeyWho(mo);
   const cam = { yaw: 0, rate: 0, pitch: 0, ok: false }, parts = [], drops = [], specks = [];
   let ghost = null;   // 近くの馬を薄く重ねるための下描き
+  const scene = typeof fxSceneFor === 'function' ? fxSceneFor(mo) : null;   // 場の遠景の絵（scenery.js。絵のない場は null）
+  const goal = typeof fxGoalFor === 'function' ? fxGoalFor(mo) : null;      // ゴール板の絵（goalpost.js。絵のない場は null）
   // 坂: 地面の高さ（m）。見やすさのため EX 倍にする（どの場も同じ倍率なので、場どうしの大小は変わらない）
   const EX = 2, Z = s => g.z(s) * EX;
   // カメラの位置と向き（frame のたびに決める）
@@ -47,7 +49,9 @@ function fxJockey(cv, mo, opt = {}) {
   function resize() {
     W = Math.max(200, cv.clientWidth); dpr = Math.min(W < 520 ? 1.5 : 2, window.devicePixelRatio || 1); H = Math.max(120, cv.clientHeight);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cam.ok = false;
-    F = W / 2 / Math.tan((W < 520 ? 44 : 38) * Math.PI / 180); yH0 = yH = H * 0.4;
+    // 画角は横 100度（前は 76〜88度で、横に並ぶ近い馬がほとんど画面に入らなかった。清書した近い馬の絵は、その馬へ向けたカメラで描いてあるので、広角でも端で引きのばされない）
+    F = W / 2 / Math.tan(50 * Math.PI / 180); yH0 = yH = H * 0.4;
+    if (typeof fxJcBudget === 'function') fxJcBudget(W * H * dpr * dpr);
   }
 
   // カメラ: 騎手の頭（鼻先から1.3m後ろ）。少し先のコースを見る（コーナーでは内を向く）。完歩で上下し、曲がるときは内へ傾く
@@ -67,6 +71,8 @@ function fxJockey(cv, mo, opt = {}) {
   function sky(o) {
     const gr = ctx.createLinearGradient(0, 0, 0, yH + 10); gr.addColorStop(0, P.sky[0]); gr.addColorStop(1, P.sky[1]);
     ctx.fillStyle = gr; ctx.fillRect(-W, -H, W * 3, yH + H + 10);
+    // 場の遠景の絵（山・丘・町。向きと、コースの上の所で見え方が変わる）。読めていなければ下のコードの山
+    if (scene && scene.drawE(ctx, { W, F, yH, cx, cy, yaw: cam.yaw })) { ctx.fillStyle = P.grass; ctx.fillRect(-W, yH, W * 3, H * 2); return; }
     // 遠くの山（向きを変えると回る）
     ctx.fillStyle = P.hill; ctx.beginPath(); ctx.moveTo(-W, yH + 2);
     for (let x = -W; x <= W * 2; x += 10) { const a = cam.yaw + Math.atan((x - W / 2) / F); ctx.lineTo(x, yH - H * (0.03 + 0.022 * Math.sin(a * 3 + seed) + 0.012 * Math.sin(a * 7.3 + seed * 0.7) + 0.006 * Math.sin(a * 17 + 1.3))); }
@@ -78,11 +84,21 @@ function fxJockey(cv, mo, opt = {}) {
   }
 
   function scenery() {
+    // 場の絵の壁（コースの外の木の並び・スタンドの正面。scenery.js）。スタンドの絵があれば、下のコードのスタンドの建物は描かない（前の地面の帯は描く）
+    if (scene) scene.drawWallsE(ctx, { toCam, sx, sy, NEAR, W, EX });
+    const standPic = !!(scene && scene.hasStand);
     // スタンド（ホームストレッチの外）と大型ビジョン（内馬場）
     if (sd) {
-      poly3([[sd.x0, sd.y0, 0], [sd.x1, sd.y0, 0], [sd.x1, sd.y0, 20], [sd.x0, sd.y0, 20]], '#9AA1A9');
-      poly3([[sd.x0, sd.y0, 20], [sd.x1, sd.y0, 20], [sd.x1, sd.y1, 28], [sd.x0, sd.y1, 28]], '#C5CAD0');
-      poly3([[sd.x0, sd.y0 - 10, 0], [sd.x1, sd.y0 - 10, 0], [sd.x1, sd.y0, 0], [sd.x0, sd.y0, 0]], '#B9B4A8');
+      if (!standPic) poly3([[sd.x0, sd.y0, 0], [sd.x1, sd.y0, 0], [sd.x1, sd.y0, 20], [sd.x0, sd.y0, 20]], '#9AA1A9');
+      if (!standPic) poly3([[sd.x0, sd.y0, 20], [sd.x1, sd.y0, 20], [sd.x1, sd.y1, 28], [sd.x0, sd.y1, 28]], '#C5CAD0');
+      if (!standPic) poly3([[sd.x0, sd.y0 - 10, 0], [sd.x1, sd.y0 - 10, 0], [sd.x1, sd.y0, 0], [sd.x0, sd.y0, 0]], '#B9B4A8');
+      else {
+        // スタンドの絵の下は坂に沿うので、前の地面の帯も 10m ごとに坂の高さで敷く（高さ 0 の1枚だと、坂の下で絵の下の方に重なった）
+        const RL = g.race && g.race.L, zx = x => { if (!RL) return 0; const xl = x * g.sg; return g.zLoop(xl >= 0 ? xl : RL.lap + xl) * EX; };
+        for (let x = sd.x0; x < sd.x1; x += 10) { const xb = Math.min(sd.x1, x + 10), za = zx(x), zb = zx(xb); poly3([[x, sd.y0 - 10, za], [xb, sd.y0 - 10, zb], [xb, sd.y0, zb], [x, sd.y0, za]], '#B9B4A8'); }
+      }
+    }
+    if (sd && !standPic) {
       ctx.strokeStyle = 'rgba(50,58,66,.35)'; ctx.lineWidth = 1; ctx.beginPath();
       for (const z of [5, 10, 15]) line3([sd.x0, sd.y0 - 0.2, z], [sd.x1, sd.y0 - 0.2, z]);
       ctx.stroke();
@@ -140,7 +156,8 @@ function fxJockey(cv, mo, opt = {}) {
       for (let k = 0; k < 5; k++) { ctx.fillStyle = k % 2 ? '#FFFFFF' : '#C62C2F'; ctx.fillRect(X - s * 0.08, sy(f, z + 2.2 - k * 0.44), s * 0.16, s * 0.44); }
       if (s > 4) labels.push([X, sy(f, z + 2.5), String(rem), clamp(s * 0.6, 9, 14)]);
     }
-    { const p = g.pos(D, -3), [f, r] = toCam(p[0], p[1]), z = Z(D); if (f > NEAR && f < 400) { const X = sx(f, r), s = F / f; ctx.fillStyle = '#E9E9E4'; ctx.fillRect(X - s * 0.06, sy(f, z + 3), s * 0.12, s * 3); ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(X, sy(f, z + 3.3), s * 0.55, 0, T2); ctx.fill(); ctx.strokeStyle = '#C62C2F'; ctx.lineWidth = Math.max(1, s * 0.15); ctx.stroke(); } }
+    // ゴール板: 絵があれば、コースと平行な板として遠近で描く（goalpost.js）。なければ今までの白い丸の板
+    if (!(goal && goal.drawE(ctx, { toCam, sx, sy, NEAR, W, Z }))) { const p = g.pos(D, -3), [f, r] = toCam(p[0], p[1]), z = Z(D); if (f > NEAR && f < 400) { const X = sx(f, r), s = F / f; ctx.fillStyle = '#E9E9E4'; ctx.fillRect(X - s * 0.06, sy(f, z + 3), s * 0.12, s * 3); ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(X, sy(f, z + 3.3), s * 0.55, 0, T2); ctx.fill(); ctx.strokeStyle = '#C62C2F'; ctx.lineWidth = Math.max(1, s * 0.15); ctx.stroke(); } }
     // ゲート（発走前は扉が閉まっている）
     if (me.m < 12) {
       const gl = k => 0.49 + k * 1.02;
@@ -154,7 +171,10 @@ function fxJockey(cv, mo, opt = {}) {
     return labels;
   }
 
-  // 前の馬が蹴り上げる土や芝。近づくとカメラに当たる（ダートでは画面に土の点が残る）
+  // 前の馬が蹴り上げる土や芝。近づくとカメラに当たる（ダートでは画面に土の点が残る）。
+  // ほかの馬の体に当たった土はそこで消える（前は体を通り抜けて、後ろの馬の体の上に出た。2026年12月、ユーザー）。
+  // 体は鼻先から 2.65m 後ろまで・幅 0.76m・地面から 0.15〜2.25m（騎手まで）の箱。蹴った馬の体とは当たらない。
+  // 自分の馬とは当てない（箱がカメラのまわりにあり、カメラに当たる土の点の手前で、コマの間隔しだいで土が消えた。1.5m より近い土は描かず、自分の馬の絵がその上に重なる）
   function kick(st, me, dt) {
     if (dt <= 0) return;
     for (const s of st) {
@@ -162,13 +182,21 @@ function fxJockey(cv, mo, opt = {}) {
       const d = s.m - me.m; if (d < 0.5 || d > 30) continue;
       if (rnd() > dt * (surfAt(s.m) === 'ダ' ? 9 : 4)) continue;
       const p = g.pos(s.m - 2.8, s.lane + (rnd() - 0.5) * 0.6), z0 = Z(s.m - 2.8);
-      parts.push({ x: p[0], y: p[1], z: z0 + 0.2, z0, vx: -p[4] * (3 + rnd() * 4) + (rnd() - 0.5), vy: -p[5] * (3 + rnd() * 4) + (rnd() - 0.5), vz: 2 + rnd() * 3, life: 1.1, col: surfAt(s.m) === 'ダ' ? (P.wet > 0.4 ? P.dirt2 : P.dirtHi) : rnd() < 0.5 ? '#5A4630' : P.turf2, r: 0.05 + rnd() * 0.06 });
+      parts.push({ x: p[0], y: p[1], z: z0 + 0.2, z0, vx: -p[4] * (3 + rnd() * 4) + (rnd() - 0.5), vy: -p[5] * (3 + rnd() * 4) + (rnd() - 0.5), vz: 2 + rnd() * 3, life: 1.1, col: surfAt(s.m) === 'ダ' ? (P.wet > 0.4 ? P.dirt2 : P.dirtHi) : rnd() < 0.5 ? '#5A4630' : P.turf2, r: 0.05 + rnd() * 0.06, src: s });
     }
+    if (!parts.length) return;
+    const bodies = [];
+    for (const s of st) { const d = s.m - me.m; if (s === me || d < -10 || d > 40) continue; const p = g.pos(s.m - 1.3, s.lane); bodies.push([s, p[0], p[1], p[4], p[5], Z(s.m - 1.3)]); }
     for (const q of parts) {
       q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.vz -= 9.8 * dt; q.life -= dt;
       if (q.z < q.z0) { q.z = q.z0; q.vz = 0; q.vx *= 0.3; q.vy *= 0.3; }
       const [f, r] = toCam(q.x, q.y);
-      if (f > 0 && f < 1.2 && Math.abs(r) < 0.8 && q.z - q.z0 > 0.9 && surfAt(me.m) === 'ダ' && specks.length < 40) { specks.push([W / 2 + r * W * 0.5, H * (0.2 + rnd() * 0.6), 2 + rnd() * 4, 2.5, q.col]); q.life = 0; }
+      if (f > 0 && f < 1.2 && Math.abs(r) < 0.8 && q.z - q.z0 > 0.9 && surfAt(me.m) === 'ダ' && specks.length < 40) { specks.push([W / 2 + r * W * 0.5, H * (0.2 + rnd() * 0.6), 2 + rnd() * 4, 2.5, q.col]); q.life = 0; continue; }
+      for (const [s, bx, by, tx, ty, bz] of bodies) {
+        if (s === q.src) continue;
+        const dx = q.x - bx, dy = q.y - by, h = q.z - bz;
+        if (h > 0.15 && h < 2.25 && Math.abs(dx * tx + dy * ty) < 1.35 && Math.abs(dx * ty - dy * tx) < 0.38) { q.life = 0; break; }
+      }
     }
     for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
     if (parts.length > 400) parts.splice(0, parts.length - 400);
@@ -227,6 +255,68 @@ function fxJockey(cv, mo, opt = {}) {
     }
   }
 
+  // 自分の馬の首と頭を清書した絵（FX_JCAM の own・ownd。追う馬は ownd）で描く。下絵のカメラの光の中心を、画面の真ん中・坂で傾ける前の地平線の高さ（yH0）に置き、
+  // 下絵の 1px を F / 下絵の F px に。コマは完歩の時点にいちばん近いもの（下絵のコマ k は完歩の k/10）。
+  // 駈歩・掛かり・止まっているときも同じ絵（途中でいまの絵に替わると、腕と首の大きな絵が出たり消えたりする）。
+  // 絵の下の端が画面の下より上になる縦長の画面では、下の端が画面の下に届くまで大きくする（前は線と面の首 foreground に替えた。騎手目線は清書の絵だけを出す。
+  // 2026年12月、ユーザー）。塗り終える前は描かない。清書の絵がないとき（FX_JCAM がない）だけ false（線と面の首）
+  let ownSt = {};   // 自分の馬の絵の選び方（大きさ・前に描いた絵）。目線の馬を替えたら新しくする（ほかの馬の st と分ける）
+  const ownScale = M => Math.max(F / M.F, (H + 2 - yH0) / ((M.ch - M.ay) / M.K));
+  function ownFrame(me, c, push) {
+    if (ownSt.me !== me) ownSt = { me };
+    if (typeof fxJcReady !== 'function' || !fxJcReady()) return false;
+    const set = push > 0.35 ? 'ownd' : 'own', M = FX_JCAM.sets[set]; if (!M) return false;
+    const sc = ownScale(M), pk = fxJcPick(ownSt, me.h, set, sc, dpr, push);
+    if (pk) fxJcPaint(ctx, W / 2, yH0, sc, pk, Math.round((c - Math.floor(c)) * 10) % 10, false);
+    return true;
+  }
+
+  // ほかの馬の清書した絵の置き場所・大きさ・組を決める（frame と、先に塗る絵を決める plan で同じ決まり）。ps: 馬ごとに覚える物（組・反転・横40度の縁。frame は馬の物 s、plan は別の物）。
+  // 下絵のカメラが見た鞍の平均（FX_JCAM の target）を写した所に置き、大きさはその所の 1m。鞍の平均が 1.1m より近い・1m が FX_JC.minPx より小さいときは null
+  const turnOf = (s, f, r) => { const hf = s.hx * fx + s.hy * fy, hr = s.hx * rx + s.hy * ry; return (hr * f - hf * r) / Math.hypot(f, r); };
+  const pushOf = (s, homeM) => s.m > homeM && !s.done ? clamp((s.m - homeM) / 150, 0, 1) : 0;
+  function jcSel(s, ps, push, turn) {
+    const tg = FX_JCAM.sets.back.target, ms = s.m - 1.9 + tg[0], q = g.pos(ms, s.lane), [fs, rs] = toCam(q[0], q[1]);
+    const ppm = F / Math.max(0.5, fs), deg = Math.asin(Math.min(1, Math.abs(turn))) * 180 / Math.PI;
+    if (!(fs > 1.1 && ppm * dpr >= FX_JC.minPx)) return null;
+    if (deg > 5 || ps.jcMir == null) ps.jcMir = turn < 0;
+    const JX = sx(fs, rs), JY = sy(fs, Z(ms) + tg[2]), dist = Math.hypot(fs, rs);
+    let set = fxJcSet(ps, deg, push, dist);
+    // 横40度の切れた縁が画面に入るか（入ったら、画面の幅の 3% 外へ出るまで斜め30度を続ける。完歩の揺れで組が行き来しないように）
+    if (set.startsWith('q40')) { const M4 = FX_JCAM.sets[set], e = M4.ax * ppm / M4.ppm, m = ps.jcEdge ? -W * 0.03 : 0; ps.jcEdge = ps.jcMir ? JX + e < W - m : JX - e > m; if (ps.jcEdge) set = set.replace('q40', 'q30'); }
+    else ps.jcEdge = false;
+    return { set, ppm, deg, dist, JX, JY, fs };
+  }
+  // 先に塗る絵を決める（映像を始める前・騎手目線に替えたとき・目線の馬を替えたとき、と走っているあいだの先読み）。時刻 t0〜t1 を step 秒ごとに、
+  // frame と同じ決まりで、自分の馬と画面に入るほかの馬の組・大きさを数える。カメラの向きは試したあと元に戻す（馬の状態 mo.at は次のコマで求め直す）。
+  // 返す物: [{ h, set, lv, t }]（はじめて使う時刻の順）
+  function plan(t0, t1, step = 0.25) {
+    if (typeof fxJcReady !== 'function' || !fxJcReady() || !FX_JCAM.sets.back) return [];
+    const keep = { ...cam }, kc = [cx, cy, ch, fx, fy, rx, ry, yH], ps = new Map(), own = {}, out = new Map();
+    const add = (h, set, lv, t) => { const key = fxJcKey(h, set, lv); if (!out.has(key)) out.set(key, { h, set, lv, t }); };
+    const homeM = g.straight ? D - 480 : g.mHome + 40;
+    let first = true;
+    for (let t = t0; t <= t1 + 1e-6; t += step) {
+      const st = mo.at(t), me = st[who] || st[0];
+      aim(me, t, first ? 0 : step, { cut: first }); first = false;
+      const oset = pushOf(me, homeM) > 0.35 ? 'ownd' : 'own', OM = FX_JCAM.sets[oset];
+      if (OM) add(me.h, oset, fxJcLevel(own, OM, ownScale(OM), dpr), t);
+      for (const s of st) {
+        if (s === me) continue;
+        const p = g.pos(s.m - 1.7, s.lane), [f, r] = toCam(p[0], p[1]);
+        if (f < 1 || Math.abs(r) > f * 1.7 + 1 || f > 260) continue;
+        let q = ps.get(s); if (!q) ps.set(s, q = {});
+        const sel = jcSel(s, q, pushOf(s, homeM), turnOf(s, f, r)); if (!sel) continue;
+        add(s.h, sel.set, fxJcLevel(q, FX_JCAM.sets[sel.set], sel.ppm, dpr), t);
+      }
+    }
+    Object.assign(cam, keep); [cx, cy, ch, fx, fy, rx, ry, yH] = kc;
+    return [...out.values()].sort((a, b) => a.t - b.t);
+  }
+  // 先に塗る: 時刻 t から span 秒ぶんの絵を、ms ミリ秒まで塗る（jcam.js の fxJcPrepare）。返す物: Promise（全部塗れたら true）
+  const prewarm = (t, span = 20, ms = 4000) => typeof fxJcPrepare === 'function' ? fxJcPrepare(plan(t, t + span), ms) : Promise.resolve(true);
+  let planAt = -1e9;   // 走っているあいだの先読みを最後にした時刻
+
   function weather(wdt) {
     const n = (P.rain || P.snow) * 0.6; if (!n) return;
     while (drops.length < n) drops.push([rnd() * T2, rnd(), 0.5 + rnd()]);
@@ -249,23 +339,52 @@ function fxJockey(cv, mo, opt = {}) {
     ctx.save(); ctx.translate(W / 2, H * 0.7); ctx.rotate(roll); ctx.translate(-W / 2, -H * 0.7);
     sky(o); scenery();
     const labels = course(me, t);
-    // ほかの馬（遠いほうから）。真後ろから見えるなら後ろ姿、横を向いて見えるなら横から
+    // ほかの馬（遠いほうから）。1m が FX_JC.minPx（6）画素より大きい馬は清書した絵（js/ui/racefx/jcam.js。遠い馬は小さい大きさ xs で塗る）、ほかは線と面の後ろ姿（fxHorseBack）
     kick(st, me, dt);
-    const vis = [];
+    const vis = [], jcOn = typeof fxJcReady === 'function' && fxJcReady() && !!FX_JCAM.sets.back;
     for (const s of st) {
       if (s === me) continue;
       const p = g.pos(s.m - 1.7, s.lane), [f, r] = toCam(p[0], p[1]);
-      if (f < 3 || Math.abs(r) > f * 1.7 || f > 260) continue;   // すぐ近くの馬は、大きくなりすぎて形が崩れるので出さない（3〜4mで薄く出す）
+      if (f < 1 || Math.abs(r) > f * 1.7 + 1 || f > 260) continue;   // 線と面の馬は 3m より近いと形が崩れるので出さない（3〜4mで薄く出す）。清書した絵は 1m まで（この点は鞍の平均の 8cm 後ろ。鞍の平均が 1.1m で消し終えてから外す）
       vis.push({ s, f, r, z: Z(s.m - 1.7) });
     }
     vis.sort((a, b) => b.f - a.f);
+    // 土や芝は、馬と遠いほうから順に重ねる（馬より奥の土は馬の後ろに隠れる。前は全部の馬の上に描いて、奥の土が手前の馬の体を通り抜けて見えた）
+    const dirt = [];
+    for (const q of parts) { const [f, r] = toCam(q.x, q.y); if (f >= 1.5) dirt.push([f, r, q]); }
+    dirt.sort((a, b) => b[0] - a[0]);
+    let di = 0;
+    const dirtTo = f0 => {
+      if (di >= dirt.length || dirt[di][0] <= f0) return;
+      for (; di < dirt.length && dirt[di][0] > f0; di++) { const [f, r, q] = dirt[di], d = Math.min(7, q.r * F / f); ctx.globalAlpha = clamp(q.life, 0, 1); ctx.fillStyle = q.col; ctx.fillRect(sx(f, r) - d, sy(f, q.z) - d, d * 2, d * 2); }
+      ctx.globalAlpha = 1;
+    };
     const boxes = [];   // 馬の四角（小さな地図を薄くするかどうかに使う）
     for (const { s, f, r, z } of vis) {
+      dirtTo(f);
       // 見る線に対する馬の向き（sin）。横を向いた絵に切り替えず、後ろ姿のまま斜めにして胴の横と首を見せる
-      const X = sx(f, r), Y = sy(f, z), sc = F / f, hf = s.hx * fx + s.hy * fy, hr = s.hx * rx + s.hy * ry, L = Math.hypot(f, r), turn = (hr * f - hf * r) / L;
+      const X = sx(f, r), Y = sy(f, z), sc = F / f, turn = turnOf(s, f, r);
+      const oo = { run: clamp(s.v / 12, 0, 1), push: pushOf(s, homeM), fight: s.fight, turn, f }, a = clamp(f - 3, 0, 1);
+      // 清書した絵: 下絵のカメラが見た鞍の平均（FX_JCAM の target。馬の中の点）を写した所に置き、大きさはその所の 1m（カメラの前への距離で。
+      // 地面やラチと同じ遠近にする。まっすぐの距離で縮めると、画面の端の馬が小さくなり、蹄が地面から浮いた）。
+      // 組は見る向き（0〜15度 真後ろ・15〜35度 斜め30度・ほか 横40度。直線で追う馬は追う組）。馬の左から見るときは左右反転（真後ろの ±5度は前の向きを続ける）。
+      // 横40度の絵は馬の後ろが下絵の縁で切れているので、その縁が画面に入るときは斜め30度で描く。コマは完歩の時点にいちばん近いもの。
+      // 掛かった馬も清書した絵（全力の組。首を上げた絵はまだない。線と面の馬にすると、近い馬が大きく半分透けて出た）。3m より近い馬（線と面の馬は出さない）は遅くても清書した絵。鞍の平均が 1.1m より近い馬（横に並んで体がカメラの横・後ろにある）は出さず、
+      // 1.1〜1.5m で薄く出す（前は 0.6m まで出して、すぐ横の馬が画面いっぱいの半分透けた絵になった。1.8〜2.4m で薄くすると、並んで走る馬が何秒も透けたままだった）
+      // 騎手目線は清書の絵だけを出す（2026年12月、ユーザー）: 遅い馬（スタートの直後・ゴールのあと）も全力の絵（自分の馬と同じ。駈歩の絵はまだない）。
+      // 絵がまだない馬（塗り終える前）は描かない（前は線と面の馬 fxHorseBack）。線と面の馬は、清書の絵のデータがないとき（道具のページ）だけ
+      let jp = null;
+      if (jcOn) {
+        const sel = jcSel(s, s, oo.push, turn);
+        const pk = sel && fxJcPick(s, s.h, sel.set, sel.ppm, dpr, oo.push, sel.deg, sel.dist);
+        if (pk) jp = { pk, X: sel.JX, Y: sel.JY, ppm: sel.ppm, k: Math.round((s.ph - Math.floor(s.ph)) * 10) % 10, fa: clamp((sel.fs - 1.1) / 0.4, 0, 1) };
+      }
+      s.jcDrawn = !!jp;
+      if (!jp && (jcOn || f < 3)) continue;   // 描かない馬は、影も小さな地図の四角も出さない
       boxes.push([X - sc * (0.6 + Math.abs(turn) * 1.4), Y - sc * 2.6, X + sc * (0.6 + Math.abs(turn) * 1.4), Y]);
-      ctx.fillStyle = `rgba(0,0,0,${0.1 + 0.15 * P.sun})`; ctx.beginPath(); ctx.ellipse(X + sc * turn * 0.3, Y, sc * (0.45 + 0.9 * Math.abs(turn)), sc * 0.12, 0, 0, T2); ctx.fill();
-      const oo = { run: clamp(s.v / 12, 0, 1), push: s.m > homeM && !s.done ? clamp((s.m - homeM) / 150, 0, 1) : 0, fight: s.fight, turn, f }, a = clamp(f - 3, 0, 1);
+      const fa = jp ? jp.fa : 1;
+      ctx.fillStyle = `rgba(0,0,0,${(0.1 + 0.15 * P.sun) * fa})`; ctx.beginPath(); ctx.ellipse(X + sc * turn * 0.3, Y, sc * (0.45 + 0.9 * Math.abs(turn)), sc * 0.12, 0, 0, T2); ctx.fill();
+      if (jp) { fxJcPaint(ctx, jp.X, jp.Y, jp.ppm, jp.pk, jp.k, s.jcMir, fa); continue; }
       if (a >= 1) { fxHorseBack(ctx, X, Y, sc, s.ph, s.h, oo); continue; }
       // 薄く出すときは、別の画面に描いてから1枚の絵として重ねる（部品ごとに薄くすると重なりが透けて見えるため）
       if (!ghost) ghost = document.createElement('canvas');
@@ -274,14 +393,14 @@ function fxJockey(cv, mo, opt = {}) {
       fxHorseBack(gc, X, Y, sc, s.ph, s.h, oo);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = a; ctx.drawImage(ghost, 0, 0); ctx.restore();
     }
-    for (const q of parts) { const [f, r] = toCam(q.x, q.y); if (f < 1.5) continue; const d = Math.min(7, q.r * F / f); ctx.globalAlpha = clamp(q.life, 0, 1); ctx.fillStyle = q.col; ctx.fillRect(sx(f, r) - d, sy(f, q.z) - d, d * 2, d * 2); }
-    ctx.globalAlpha = 1;
-    foreground(me, run, c, push, me.fight);
+    dirtTo(-Infinity);
+    if (!ownFrame(me, c, push) && !jcOn) foreground(me, run, c, push, me.fight);
     ctx.restore();
     // 文字（傾けない）: 馬番の札、ハロン棒の残り距離、だれの目線か
     ctx.font = `600 11px ${FONT_BODY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const [lx, ly, tx, fs] of labels) { ctx.font = `600 ${Math.round(fs)}px ${FONT_BODY}`; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 3; ctx.strokeText(tx, lx, ly); ctx.fillStyle = '#FFFFFF'; ctx.fillText(tx, lx, ly); }
-    for (const { s, f, r, z } of vis) if (f < 120) fxBadge(ctx, sx(f, r), sy(f, z + 2.75) - 6, s.h, clamp(Math.round(F / f * 0.42), 8, 13));
+    // 清書した絵の騎手は伏せているので（ヘルメットの上が 2.1m ほど）、札を低めに置く
+    for (const { s, f, r, z } of vis) if (f < 120 && (jcOn ? s.jcDrawn : f >= 3)) fxBadge(ctx, sx(f, r), sy(f, z + (s.jcDrawn ? 2.4 : 2.75)) - 6, s.h, clamp(Math.round(F / f * 0.42), 8, 13));
     for (let i = specks.length - 1; i >= 0; i--) { const k = specks[i]; k[3] -= o.wdt || 0; if (k[3] <= 0) { specks.splice(i, 1); continue; } ctx.globalAlpha = clamp(k[3] / 2.5, 0, 0.8); ctx.fillStyle = k[4]; ctx.beginPath(); ctx.arc(k[0], k[1], k[2], 0, T2); ctx.fill(); }
     ctx.globalAlpha = 1;
     weather(o.wdt || 0);
@@ -293,7 +412,13 @@ function fxJockey(cv, mo, opt = {}) {
     mini(ctx, dpr, W, ord, dt, o, { focus: me, boxes });
     const vg = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.4, W / 2, H * 0.45, Math.hypot(W, H) * 0.65);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.35)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    // 先読み: 走っているあいだ、レースの 1秒ごとに、この先 0.5〜6秒で使う絵を、いま使う絵のあとに塗るよう積む（はじめて画面に入る馬・組が替わる馬で、絵がなくて描けない時間を作らない）。
+    // 馬の状態（mo.at）を先の時刻で求めるので、このコマを描き終えてから
+    if (jcOn && dt > 0 && Math.abs(t - planAt) > 1) {
+      planAt = t;
+      for (const e of plan(t + 0.5, t + 6, 0.5)) fxJcWant(e.h, e.set, e.lv, 0.5 / (1 + e.t - t), true);   // いま要る絵の順は下げない
+    }
   }
 
-  return { kind: 'E', frame, resize, cam, setWho(i) { who = clamp(i | 0, 0, N - 1); cam.ok = false; parts.length = 0; specks.length = 0; }, get who() { return who; } };
+  return { kind: 'E', frame, resize, cam, plan, prewarm, setWho(i) { who = clamp(i | 0, 0, N - 1); cam.ok = false; parts.length = 0; specks.length = 0; ownSt = {}; planAt = -1e9; }, get who() { return who; } };
 }

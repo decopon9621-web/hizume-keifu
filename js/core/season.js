@@ -37,6 +37,10 @@ function becomeStud(h) { h.st = 'stud'; h.wasStud = true; S.sr ||= {}; h.fee = h
 function valueOf(h) {
   // 育成馬は、まだ出せるいちばん良いセールの相場の9割（名牝の仔はセレクトセールの相場。今年買った馬は買ったセールの相場で、払った額の9割まで。consign.js の consYoungValue）
   if (h.st === 'young' && !h.mk) return consYoungValue(h);
+  // 南関東の所属の現役馬は、地方の現役馬の相場（local.js の actValue）。地方の始め方ではそれだけ、中央のゲームで転厩させた馬は前の式との高いほう。
+  // 現役馬の市場で買った馬は、買ってから26週は払った額の9割まで（買ってすぐ売る・繁殖に上げて売ると儲かる抜け道をふさぐ。若駒の consYoungValue と同じ考え）
+  const own = S && S.horses[h.id] === h, cap = v => own && h.actW != null && absWeek() - h.actW < 26 ? Math.min(v, Math.round(h.paid * 0.9 / 10) * 10) : v;
+  if (h.st === 'train' && h.loc && own && narMode()) return cap(actValue(h));
   // 能力は99までで数える（能力の天井をなくしても、売値が数十億〜数百億円にならないように。前は能力が99で止まっていた）
   const p = Math.min(99, (h.st === 'young' || h.mk) ? h.ev : overall(h));
   let v = h.st === 'mare' ? 280 * Math.exp((p - MS.pc) / MS.ps) : 280 * Math.exp((p - 65) / 6.5);
@@ -45,19 +49,22 @@ function valueOf(h) {
   // 自家の種牡馬の受胎は0（買ってすぐ自家の種牡馬で付けて売るだけで儲からないように。breeding.js の feeOf）。最低30万円は実際のセールの最低価格）
   if (h.st === 'mare') { v *= 0.7 * clamp(1 - (ageOf(h) - 6) * 0.05, 0.25, 1); if (h.preg) { const s = studOf(h.preg.si); v += (S && S.horses[h.id] === h ? feeOf(s) : feeNow(s)) * MS.pregK; } v += (h.r.g1 || 0) * 1500; }
   if (h.st === 'stud') v = studValue(h);
-  return Math.max(h.st === 'mare' ? MS.min : 100, Math.round(v / 10) * 10);
+  const out = Math.max(h.st === 'mare' ? MS.min : 100, Math.round(v / 10) * 10);
+  return cap(h.st === 'train' && h.loc && own ? Math.max(out, actValue(h)) : out);
 }
 
 function retire(h, why) {
   delete S.entries[h.id]; h.retY = S.year;
   if (h.sx === 'F') { h.st = 'mare'; h.preg = null; log(`${h.nm}が引退し繁殖入り`); return `${esc(h.nm)}が${why}引退し、繁殖牝馬になりました`; }
   if (studOK(h)) { becomeStud(h); return `${esc(h.nm)}が${why}引退し、種牡馬入りしました（種付け料 ${yen(h.fee)}）${studLate()}`; }
-  h.st = 'gone'; const v = Math.round(valueOf(h) * 0.3 / 10) * 10; S.money += v; ys().sale += v;
+  const v0 = h.loc ? valueOf(h) : null;   // 南関東の所属の馬は、地方の相場で計ってから（local.js の actValue）
+  h.st = 'gone'; const v = Math.round((v0 ?? valueOf(h)) * 0.3 / 10) * 10; S.money += v; ys().sale += v;
   return `${esc(h.nm)}が${why}引退し、乗馬として譲渡されました（${yen(v)}）`;
 }
 
 // 1週間の費用（万円）: 現役馬の預託料、育成馬・繁殖牝馬の飼養費
-const weeklyCost = () => mine().reduce((a, h) => a + (h.st === 'train' ? 14 : h.st === 'young' ? 2 : h.st === 'mare' ? 3 : 0), 0);
+// 地方の始め方の自家の2歳は、4月までは育成の費用（実際は3〜4月に厩舎へ入り、能力試験を受ける。デビューは5月の開催から）
+const weeklyCost = () => mine().reduce((a, h) => a + (h.st === 'train' ? (h.loc ? (narMode() && ageOf(h) === 2 && !h.r.n && S.month < 4 ? 2 : locFee(h)) : 14) : h.st === 'young' ? 2 : h.st === 'mare' ? 3 : 0), 0);
 
 // ---- 自家の種牡馬の種付け（外の繁殖牝馬）と、種付け料の収入 ----
 // 外の繁殖牝馬の頭数（実際の数の目盛り。日本の1年の種付けは BOOK.real 頭）。値の出どころは docs/mechanics.md「自家の種牡馬」:
@@ -222,11 +229,18 @@ function newYear(rep) {
   monthBreeding(rep);   // 1月の出産と流れた受胎
   for (const h of mine()) {
     const a = ageOf(h);
-    if (h.st === 'young' && a >= 2) { h.st = 'train'; h.fat = 0; rep.notes.push(`${esc(h.nm)}がトレセンに入厩しました`); }
-    else if (h.st === 'train' && a >= 8) rep.notes.push(retire(h, ''));
+    if (h.st === 'young' && a >= 2) {
+      h.st = 'train'; h.fat = 0;
+      // 地方の始め方では、馬の頁で選んだ競馬場（locWantAt。選ばなければ預け先の既定）の厩舎に入る（local.js の locMove。能力試験のあと、2歳戦は南関東は5月の開催から、門別は4月半ばの開幕から）
+      const at = narMode() ? locWantAt(h) : null;
+      if (narMode() && locMove(h, at, { enter: true })) rep.notes.push(`${esc(h.nm)}が${esc(at)}の${esc(h.loc.tr)}厩舎に入厩しました（${isMon(at) ? '能力検査のあと、4月半ばの開幕からデビュー' : '能力試験のあと、2歳戦は5月の開催から'}）`);
+      else rep.notes.push(`${esc(h.nm)}がトレセンに入厩しました`);
+    }
+    else if (h.st === 'train' && a >= 8 && !h.loc) rep.notes.push(retire(h, ''));   // 南関東の所属は10歳（locNewYear）
     else if (h.st === 'mare' && a >= 21 && !h.preg) { h.st = 'gone'; rep.notes.push(`${esc(h.nm)}が繁殖を引退し、功労馬になりました`); }
     else if (h.st === 'stud' && a >= 25) { h.st = 'gone'; rep.notes.push(`${esc(h.nm)}が種牡馬を引退しました`); }
   }
+  locNewYear(rep);   // 南関東の所属: 10歳の引退と、C3 の下限に届かなかった馬（local.js）
   leadingYear(rep);   // 前の年の種牡馬リーディングと、種付け料の見直し（ライバルの引退・世代の入れ替えより前）
   studOutNews(rep);
   rvNewYear(rep);
@@ -245,21 +259,28 @@ function newYear(rep) {
 // 九州と八戸は頭数が少ないので2025・26年を合わせた（九州 44頭 平均350万・中間310万〜320万、八戸 26頭 平均320万・中間230万〜350万）。
 // セレクトの全体にはG1牝馬の仔が少しまじるので、名牝の仔でない馬は中間5,000万・平均6,600万（1歳）、4,800万・6,500万（当歳）に合わせた。
 // 最高はこれまでの記録（セレクト当歳5.8億、トレーニング6,200万）より少し上で止める。最低は、資料にないセールは中間のおよそ5分の1。
-// n: ゲームの上場頭数（実際の上場の平方根のおよそ5分の2、3頭から）。minFee・maxFee: 父の種付け料の範囲、damBv: 母の母の伝える力の平均。sel: セレクト（群れの仔がいないときの母は MK_SEL）。
-// 実際も、セールの格は父と母系で決まる（セレクト・セレクション・千葉は良血、九州・八戸・オータムは種付け料の安い父が多い）
+// n: ゲームの上場頭数（下の SALE_SCALE で実際の上場から決める）。minFee・maxFee: 父の種付け料の範囲、damBv: 母の母の伝える力の平均。sel: セレクト（群れの仔がいないときの母は MK_SEL）。
+// 実際も、セールの格は父と母系で決まる（セレクト・セレクションと千葉は良血、九州・八戸・オータムは種付け料の安い父が多い）
 const MK = {
-  select1: { nm: 'セレクトセール（1歳）', n: 6, age: 1, med: 5000, sig: 0.571, v0: 1.437, vs: 1, min: 600, max: 70000, minFee: 200, sel: 1, real: [262, 250, 5200, 7064, 42000] },
-  select0: { nm: 'セレクトセール（当歳）', n: 6, age: 0, med: 4800, sig: 0.611, v0: 1.448, vs: 1, min: 600, max: 70000, minFee: 200, sel: 1, real: [247, 228, 5000, 6940, 41000] },
-  selection: { nm: 'セレクションセール（1歳）', n: 7, age: 1, med: 1600, sig: 0.446, v0: 0.978, vs: 1, min: 300, max: 12000, minFee: 100, damBv: 1.5, real: [299, 269, 1600, 1954, 8000] },
-  summer: { nm: 'サマーセール（1歳）', n: 15, age: 1, med: 600, sig: 0.481, v0: 0.682, vs: 1, min: 100, max: 6000, real: [1331, 1103, 600, 785, 5400] },
-  september: { nm: 'セプテンバーセール（1歳）', n: 10, age: 1, med: 350, sig: 0.682, v0: -0.271, vs: 1, min: 70, max: 4000, maxFee: 300, damBv: -0.5, real: [671, 509, 350, 458, 3600] },
-  autumn: { nm: 'オータムセール（1歳）', n: 7, age: 1, med: 240, sig: 0.604, v0: -0.485, vs: 1, min: 50, max: 2000, maxFee: 150, damBv: -1, real: [346, 264, 240, 301, 1650] },
-  kyushu: { nm: '九州1歳市場', n: 3, age: 1, med: 315, sig: 0.435, v0: -0.46, vs: 1, min: 60, max: 900, maxFee: 150, damBv: -1, real: [35, 19, 310, 344, 660] },
-  hachinohe: { nm: '八戸市場（1歳）', n: 3, age: 1, med: 290, sig: 0.441, v0: -0.447, vs: 1, min: 60, max: 900, maxFee: 150, damBv: -1, real: [23, 11, 350, 368, 660] },
-  breezeup: { nm: 'JRAブリーズアップセール（2歳）', n: 4, age: 2, med: 735, sig: 0.476, v0: 0.535, vs: 1, min: 150, max: 9000, real: [77, 76, 735, 1002, 8200] },
-  training: { nm: 'HBAトレーニングセール（2歳）', n: 3, age: 2, med: 450, sig: 0.395, v0: 0.621, vs: 1, min: 100, max: 7000, real: [74, 58, 450, 544, 1950] },
-  chiba: { nm: '千葉サラブレッドセール（2歳）', n: 3, age: 2, med: 2700, sig: 0.57, v0: 1.081, vs: 1, min: 500, max: 25000, minFee: 100, damBv: 1.5, real: [60, 57, 2700, 3668, 22000] },
+  select1: { nm: 'セレクトセール（1歳）', age: 1, med: 5000, sig: 0.571, v0: 1.437, vs: 1, min: 600, max: 70000, minFee: 200, sel: 1, real: [262, 250, 5200, 7064, 42000] },
+  select0: { nm: 'セレクトセール（当歳）', age: 0, med: 4800, sig: 0.611, v0: 1.448, vs: 1, min: 600, max: 70000, minFee: 200, sel: 1, real: [247, 228, 5000, 6940, 41000] },
+  selection: { nm: 'セレクションセール（1歳）', age: 1, med: 1600, sig: 0.446, v0: 0.978, vs: 1, min: 300, max: 12000, minFee: 100, damBv: 1.5, real: [299, 269, 1600, 1954, 8000] },
+  summer: { nm: 'サマーセール（1歳）', age: 1, med: 600, sig: 0.481, v0: 0.682, vs: 1, min: 100, max: 6000, real: [1331, 1103, 600, 785, 5400] },
+  september: { nm: 'セプテンバーセール（1歳）', age: 1, med: 350, sig: 0.682, v0: -0.271, vs: 1, min: 70, max: 4000, maxFee: 300, damBv: -0.5, real: [671, 509, 350, 458, 3600] },
+  autumn: { nm: 'オータムセール（1歳）', age: 1, med: 240, sig: 0.604, v0: -0.485, vs: 1, min: 50, max: 2000, maxFee: 150, damBv: -1, real: [346, 264, 240, 301, 1650] },
+  kyushu: { nm: '九州1歳市場', age: 1, med: 315, sig: 0.435, v0: -0.46, vs: 1, min: 60, max: 900, maxFee: 150, damBv: -1, real: [35, 19, 310, 344, 660] },
+  hachinohe: { nm: '八戸市場（1歳）', age: 1, med: 290, sig: 0.441, v0: -0.447, vs: 1, min: 60, max: 900, maxFee: 150, damBv: -1, real: [23, 11, 350, 368, 660] },
+  breezeup: { nm: 'JRAブリーズアップセール（2歳）', age: 2, med: 735, sig: 0.476, v0: 0.535, vs: 1, min: 150, max: 9000, real: [77, 76, 735, 1002, 8200] },
+  training: { nm: 'HBAトレーニングセール（2歳）', age: 2, med: 450, sig: 0.395, v0: 0.621, vs: 1, min: 100, max: 7000, real: [74, 58, 450, 544, 1950] },
+  chiba: { nm: '千葉サラブレッドセール（2歳）', age: 2, med: 2700, sig: 0.57, v0: 1.081, vs: 1, min: 500, max: 25000, minFee: 100, damBv: 1.5, real: [60, 57, 2700, 3668, 22000] },
 };
+// セールの上場頭数は、実際の上場頭数の SALE_SCALE 分の1（3頭から）。ゲームの世界は実際の約7分の1の大きさ（日本の生産 2023年産 7,798頭、ゲームの JRA の群れの仔は1世代 約1,150頭。
+// 上場馬はその群れの仔から出るので、世代に占める上場の割合が実際（のべ約4割）と同じになる）。セレクト1歳37・当歳35・セレクション43・サマー190など、国内の若駒 合わせて約490頭。
+// 前は実際の上場の平方根のおよそ5分の2（合わせて67頭）で、実際よりずっと少なかった（ユーザー「セリに出る馬の数少なくない？」）。2026年12月に1世代を500頭から1000頭にするまでは14分の1（約250頭）。
+// 海外のセール（ovssale.js の OVS_LOTS）は14分の1のまま（OVS_SALE_SCALE）
+const SALE_SCALE = 7;
+const saleLotsOf = (real, scale = SALE_SCALE) => Math.max(3, Math.round(real / scale));
+for (const c of Object.values(MK)) c.n = saleLotsOf(c.real[0]);
 // 群れに合う仔がいないときのセレクトセールの上場馬の母: 名前のない良血の牝馬（その母の伝える力の平均 damBv。繁殖牝馬セールの牝馬より上）。
 // 名牝の仔は、群れにいる現役の名牝（2026年に繁殖している名牝。herd.js の meisinHerd）の仔だけ（時代を越えた名牝はプレイヤーだけが迎えられ、その仔はセールに出ない）。
 // 実際のセレクトセールも、G1を勝った牝馬の仔は一部で、多くは一流の種牡馬 × 良い牝系の仔
@@ -345,7 +366,12 @@ function monthEvents(prev, cur, rep) {
   if (cur === FERT.check) studIncome(rep);   // 10月1日の受胎の確認で、外の繁殖牝馬の種付け料が入る
   if (cur === 2) rep.notes.push('種付けシーズンが始まりました（6月まで）');
   if (cur === 3) { studBooks(S.year); herdSpring(); }   // 自家の種牡馬の今年の外の繁殖牝馬の頭数を決め、ライバルの世界の繁殖牝馬が出産し、種付けする（herd.js）
-  if (cur === 6) rep.notes.push('2歳馬のデビュー（新馬戦）が始まります');
+  if (cur === 6 && !narMode()) rep.notes.push('2歳馬のデビュー（新馬戦）が始まります');
+  // 地方の始め方: 門別の開幕・冬の休みと南関東の2歳戦（預けている馬と、2歳で入る馬の行き先から。js/core/local.js）
+  const narAt = narMode() ? [...locHorses().map(h => h.loc.at), ...mine().filter(h => h.st === 'young' && ageOf(h) >= 1).map(locWantAt)] : [];
+  if (narAt.some(isMon) && cur === 4) rep.notes.push('門別が4月15日に開幕します（2歳の新馬戦フレッシュチャレンジも始まります）');
+  if (narAt.some(v => !isMon(v)) && cur === 5) rep.notes.push('南関東の2歳戦が始まります');
+  if (narAt.some(isMon) && cur === 11) rep.notes.push('門別の開催は11月12日までです。冬（4月半ばまで）は牧場で休ませるか、南関東へ移籍して走らせます');
   // セールは月ではなく、実際の日程の週に開く（sales.js の saleWeek）
   // 1歳の10月: 夏を越した育ち具合が分かり、牧場長が見立てを直す
   if (cur === 10) {
@@ -365,15 +391,37 @@ function weekGroups(now, notes, { only = false, skip = new Set() } = {}) {
     if (!groups.has(rid)) groups.set(rid, { rc: raceFromId(rid), hs: [] });
     groups.get(rid).hs.push(h);
   }
+  // 地方の所属の自分の馬が、地方の所属のまま JRA のレース（特別指定交流競走など）に出る（locjra.js）。JRA の馬と同じ出走馬の決め方に、地方馬として入る
+  for (const [rid, hs] of locJraEntries()) {
+    if (skip.has(rid)) continue;
+    if (!groups.has(rid)) groups.set(rid, { rc: raceFromId(rid), hs: [] });
+    groups.get(rid).hs.push(...hs);
+  }
+  // 南関東の所属の自分の馬: 南関東で開く交流重賞に地方の枠で出る（local.js。JRA の申し込みの数に入れない）
+  for (const [rid, hs] of locExtraEntries()) {
+    if (skip.has(rid)) continue;
+    if (!groups.has(rid)) groups.set(rid, { rc: raceFromId(rid), hs: [] });
+    groups.get(rid).loc = hs;
+  }
   // 名前のあるライバルも、その週に出るレースを選ぶ（週の初めに決めた想定。出走登録の画面に出ているのと同じ）
   if (S.rv) for (const [rid, rvs] of rvPlan()) {
     if (!rvs.length || skip.has(rid) || (only && !groups.has(rid))) continue;
     if (!groups.has(rid)) groups.set(rid, { rc: raceFromId(rid), hs: [] });
     groups.get(rid).rvs = rvs;
   }
-  // 地方の交流重賞などは、JRA から申し込みがなくても地元の馬で走る（world.js。地元の馬の戦績になる）
-  if (!only) for (const p of WEEK_RACES[S.week]) if (p.extra && !skip.has(p.id) && !groups.has(p.id) && rgRuns(p)) groups.set(p.id, { rc: raceOf(p), hs: [] });
+  // 名前のある地方の馬が、まれに地方の所属のまま JRA の重賞に挑む（locjra.js。馬と週のくじで、乱数は引かない）。ライバルと同じく JRA の出走馬の決め方に地方馬として入る
+  const rgj = rgJraPlan();
+  for (const [rid, hs] of rgj) {
+    if (skip.has(rid) || (only && !groups.has(rid))) continue;
+    if (!groups.has(rid)) groups.set(rid, { rc: raceFromId(rid), hs: [] });
+    const g = groups.get(rid); g.rvs = [...(g.rvs || []), ...hs];
+  }
+  // 番組のレースは、自分の馬も名前のある馬も申し込まなくても、名前のない馬で走らせる（勝ち馬・騎手・調教師の成績と重賞の記録を残す。leading.js）。
+  // 前は飛ばしていたので、2歳の世代の型が短い距離のままだった年は皐月賞・日本ダービー・オークスも走らず、勝ち馬がいなかった。
+  // 地方の交流重賞・海外の大レースは、地元の馬（world.js の rgPickWeek）でも埋める
+  if (!only) for (const p of WEEK_RACES[S.week]) if (!skip.has(p.id) && !groups.has(p.id)) groups.set(p.id, { rc: raceOf(p), hs: [] });
   const taken = new Set(cardNow() ? cardNow().races.flatMap(c => c.F.map(r => r.rid)).filter(Boolean) : []);   // 出馬表のレースに出る地元の馬
+  for (const hs of rgj.values()) for (const h of hs) taken.add(h.id);   // JRA の重賞に挑む地方の馬は、同じ週の交流重賞に出ない
   const local = [];   // 地元の馬で埋める交流重賞・海外の大レース（同じ週のレースでまとめて選ぶ。world.js の rgPickWeek）
   for (const [rid, g] of groups) {
     if (!g.rc) { groups.delete(rid); continue; }   // 番組にないレース（古いセーブの想定など）
@@ -394,13 +442,14 @@ function weekGroups(now, notes, { only = false, skip = new Set() } = {}) {
     g.fillers = fr.filter(c => !(c.kind === 'foreign' && nIntl-- > 0)).map(c => ({ z: c.z, block: c.block, lastW: c.lastW, lastPos: c.lastPos, n: c.starts }));
     // 地方・海外は、JRAから申し込んだ馬のほかに地方馬・外国馬が走る（番組の頭数まで、名前のある地元の馬 rgs（world.js）、足りなければその場の馬で埋める）。JRAも5頭は下回らない
     g.rgs = intl;
-    if (g.rc.extra) local.push({ p: PROGRAM_BY_ID.get(rid), g, n: g.rc.field - g.hs.length - g.rvs.length - g.fillers.length });
+    g.loc ||= [];
+    if (g.rc.extra) local.push({ p: PROGRAM_BY_ID.get(rid), g, n: g.rc.field - g.hs.length - g.rvs.length - g.fillers.length - g.loc.length });
   }
   // 出馬投票（only）では、自分の馬の出る交流重賞・海外の大レースも、その週のほかの交流重賞・海外の大レースと一緒に1頭ずつ順に選ぶ（ほかのレースの分は捨てる。
   // ほかのレースは nextWeek で、出馬表の馬を除いて選び直す）。自分のレースだけで選ぶと、地域の上位を先に取り、同じ日の牝馬限定のレースより先にもなる
   if (only && local.length) for (const p of WEEK_RACES[S.week]) if (p.extra && !groups.has(p.id) && rgRuns(p)) local.push({ p, g: { rgs: [] }, n: raceOf(p).field - rvPlanOf(p.id).length });
   rgPickWeek(local, taken);
-  for (const g of groups.values()) while (g.hs.length + g.rvs.length + g.rgs.length + g.fillers.length < (g.rc.extra ? g.rc.field : 5)) g.fillers.push(fillZ(g.rc, gauss()));
+  for (const g of groups.values()) while (g.hs.length + g.loc.length + g.rvs.length + g.rgs.length + g.fillers.length < (g.rc.extra ? g.rc.field : 5)) g.fillers.push(fillZ(g.rc, gauss()));
   return groups;
 }
 
@@ -409,12 +458,13 @@ function weekGroups(now, notes, { only = false, skip = new Set() } = {}) {
 function voteWeek() {
   ensureEntries();
   const now = absWeek(), notes = [], groups = weekGroups(now, notes, { only: true });
-  S.card = { w: now, notes, races: [...groups].map(([rid, g]) => ({ rid, F: g.hs.length || g.rvs.length || g.rgs.length ? makeField(g.rc, g.hs, { rivals: [...g.rvs, ...g.rgs], fillers: g.fillers }).F : [] })) };
+  S.card = { w: now, notes, races: [...groups].map(([rid, g]) => ({ rid, F: makeField(g.rc, [...g.hs, ...g.loc], { rivals: [...g.rvs, ...g.rgs], fillers: g.fillers }).F })) };
 }
 const cardNow = () => S && S.card && S.card.w === absWeek() ? S.card : null;
 // 「次の週へ」: 自分の馬が出る週は、まず出馬投票をして出馬表を見せる（発走は出馬表から）。投票を済ませていれば走らせる
 function advanceWeek() {
   if (modalOn) return;
+  if (S.over) { queueModal(showOver); return; }   // 地方の始め方で牧場をたたんだ（local.js）
   ensureEntries();
   if (entryCount() && !cardNow()) { voteWeek(); render(); save(); queueModal(showCard); return; }
   nextWeek();
@@ -426,6 +476,7 @@ function advanceWeek() {
 function nextWeek(quiet = false, carry = null) {
   if (modalOn) return false;
   ensureEntries();
+  locFixChoices();   // 南関東の馬の今週のレースは、どのレースも走らせる前に決める（local.js）
   const rep = { y: S.year, m: S.month, wk: S.week, races: [], notes: [], prize: 0, cost: 0, income: 0, lines: [], year: null };
   // 出馬投票を済ませていれば、自分の馬のレースは出馬表のとおりに走らせる（ほかのレースはここで決める）
   const now = absWeek(), card = cardNow();
@@ -436,21 +487,32 @@ function nextWeek(quiet = false, carry = null) {
     const rc = raceFromId(c.rid);
     // 投票のあとに売った・引退させた自分の馬は取消（枠順はそのまま）
     const F = c.F.filter(r => !r.mine || (S.horses[r.hid] && S.horses[r.hid].st === 'train'));
-    if (!rc || !F.some(r => r.mine || r.rid)) continue;
+    if (!rc || !F.length) continue;   // 自分の馬が除外・取消になっても、その場の馬で走らせる（番組の全部を走らせる。weekGroups）
     const res = runField({ rc, F });
     rep.prize += applyResult(res, rep);
+    if (rc.extra) locAfter(res, rep);   // 南関東の所属の馬の格付ポイント（交流重賞）
+    if (!rc.loc) locJraAfter(res, rep);   // 地方の所属の馬が JRA・外国のレースを走ったとき（locjra.js。芝実績と[地]の権利。JRA のレースは格付けの点も）
+    nrAfter(res);   // 名前のある地元の馬（南関東・門別）の格付ポイント・番組賞金（narrival.js）
     if (F.some(r => r.mine)) rep.races.push(res);
     for (const r of F) raced.add(r.hid || r.rid);
   }
   delete S.card;
-  for (const { rc, hs, rvs, rgs, fillers } of groups.values()) {
-    const named = [...rvs, ...rgs];
-    if (!hs.length && !named.length) continue;
-    const res = simulate(rc, hs, { rivals: named, fillers });
+  for (const { rc, hs: hj, loc, rvs, rgs, fillers } of groups.values()) {
+    const named = [...rvs, ...rgs], hs = [...hj, ...loc];
+    const res = simulate(rc, hs, { rivals: named, fillers });   // 名前のない馬だけのレースも走らせる（weekGroups）
     rep.prize += applyResult(res, rep);
+    if (loc.length) locAfter(res, rep);
+    if (!rc.loc) locJraAfter(res, rep);   // 地方の所属のまま JRA・外国のレース（自分の馬と名前のある地方の馬。locjra.js）
+    if (rgs.length) nrAfter(res);   // 名前のある地元の馬の格付ポイント・番組賞金（narrival.js）
     if (hs.length) rep.races.push(res);   // レポートと映像は自分の馬が出たレースだけ
     [...hs, ...named].forEach(h => raced.add(h.id));
+    for (const r of res.runners) if (r.rid) raced.add(r.rid);   // このレースでライバルになった名前のない馬も（rivals.js の rvPromote。週末の回復を受けないように）
   }
+  nrWeek(raced);   // 名前のある地元の馬（南関東・門別）がその週の開催日の番組を走る（narrival.js。自分の馬のレースは locWeek で一緒に走る。別の乱数の流れで）
+  tripWeek(rep, raced);   // 地方の馬の遠征のうち、番組にない全国交流の重賞（expedition.js。遠征する馬がいなければ何もしない。いれば別の乱数の流れで）
+  locWeek(rep, raced);   // その週の南関東の開催日（local.js。自分の馬がいなければ何もしない。いれば別の乱数の流れで）
+  gdjWeek(rep);   // グランダム・ジャパンの最終戦の週なら順位とボーナス（expedition.js。自分の地方の牝馬がいなければ何もしない）
+  LOC_FIX = null;   // 週の初めに決めた選びはこの週かぎり
   rep.races.sort((a, b) => gradeRank(b.rc.g) - gradeRank(a.rc.g));
   for (const h of [...byStatus('train'), ...rvActive()]) if (!raced.has(h.id)) h.fat = Math.max(0, h.fat - 8);
   rgWeek(raced);   // 地方・海外の馬: 地元のレースか、疲れが抜ける（world.js）
@@ -462,12 +524,16 @@ function nextWeek(quiet = false, carry = null) {
     const ld = ldClose();   // 成績・リーディングの年を閉じる（自分の牧場の生産者・馬主の順位を S.ys に書く）
     rtClose();   // レーティングの年の表を閉じる（rating.js。ライバルが引退する newYear の前）
     rep.year = { ...ys(), y: S.year, ld };
-    S.week = 0; S.year++; S.month = WEEKS[0].m; newYear(rep);
+    S.week = 0; S.year++; S.month = WEEKS[0].m; jbcApply(); newYear(rep);   // jbcApply: その年の JBC の開催地（expedition.js）
   } else {
     S.month = WEEKS[S.week].m;
     if (S.month !== prev) monthEvents(prev, S.month, rep);
   }
   saleWeek(rep);   // 過ぎたセールを閉じ（結果）、今週のセールを開く
+  if (S.act) delete S.act;   // 現役馬の市場の上場は週かぎり（次に市場を見たときに作る。local.js）
+  locMoney(rep);   // 地方の始め方: 融資の返済と、資金がマイナスの週の数（local.js）
+  locRegrade(rep);   // 南関東の格と組の付け直し（月が替わったあとの基準で）
+  tripConsult(rep);   // 地方の馬の海外の招待競走の相談（expedition.js。地方の馬がいなければ何もしない）
   checkLines(rep);
   for (const h of byStatus('train')) rotTidy(h, rep.notes);   // 過ぎた登録と、もう出られない登録を外す
   S.entries = {}; ensureEntries();
@@ -477,7 +543,7 @@ function nextWeek(quiet = false, carry = null) {
   if (show) lastRep = rep;
   // 自分の馬が走った週は、結果を見るまで後ろの画面は前の週のまま（holdView。所持金や戦績で結果が先に分からないように）。
   // 映像で見るレースは先に流し、ほかのレースはレポートで映像を見るか「結果を見る」を押すまで結果を隠す（showReport）
-  const vids = show ? rep.races.filter(r => S.ui.allReplays || r.rc.g) : [];
+  const vids = show ? rep.races.filter(r => S.ui.allReplays || r.rc.g || r.rc.sg) : [];
   if (show && rep.races.length) viewHold = true;
   // 週の初めに決める中身（今週の本当の天気と馬場・ライバルの申込の想定）は、この週の保存の前に引く。画面で初めて引くと保存のあとになり、
   // 見ただけで閉じて開き直すと引き直して変わっていた（読み込み直しで天気や相手を引き直せた）
@@ -494,12 +560,13 @@ function nextWeek(quiet = false, carry = null) {
 
 // 出走する週か、何かが起きる週まで進める（最大12週）
 function skipWeeks() {
+  if (S.over) { queueModal(showOver); return; }
   let n = 0, cost = 0;
   for (let i = 0; i < 12; i++) {
-    if (modalOn || entryCount()) break;
+    if (modalOn || entryCount() || locWeekCount()) break;
     const c = weeklyCost();
     if (nextWeek(true, n ? { n, cost } : null)) return;
     n++; cost += c;
   }
-  toast(n ? `${n}週進めて${weekLabel()}へ（費用 −${yen(cost)}）${entryCount() ? '。出走する馬がいます' : ''}` : '今週は出走する馬がいます');
+  toast(n ? `${n}週進めて${weekLabel()}へ（費用 −${yen(cost)}）${entryCount() || locWeekCount() ? '。出走する馬がいます' : ''}` : '今週は出走する馬がいます');
 }

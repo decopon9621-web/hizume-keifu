@@ -21,15 +21,15 @@ function render() {
 }
 
 function header() {
-  const ec = entryCount();
+  const ec = entryCount(), lc = locWeekCount();   // lc: 今週南関東で走る自分の馬（local.js）
   return `<header class="top"><div class="wrap">
     <div class="top-in">
       <div class="brand"><span class="logo">ひづめの系譜</span><span class="farm">${silkSvg(S.silk, 18)}${esc(S.farm)}</span></div>
       <div class="clock" aria-label="${S.year}年${weekLabel()}"><span class="yr">${S.year}<small>年</small></span><span class="mo">${S.month}<small>月</small></span><span class="wkn">第${WEEKS[S.week].n}週</span>${inSeason() ? '<span class="chip turf">種付けシーズン</span>' : ''}</div>
       <div class="purse ${S.money < 0 ? 'neg' : ''}"><small>所持金</small><b>${yen(S.money)}</b><button class="savebtn" type="button" data-a="savesheet" title="自動で保存しています。押すと保存先・書き出し・読み込み">セーブ</button></div>
       <div class="advance">
-        <button class="skip" id="adv-skip" data-a="skip" type="button" title="出走する週か、何かが起きる週まで進めます（最大12週）" ${ec ? 'disabled' : ''}>出走まで<br>進む</button>
-        <button class="next" id="adv-next" data-a="next" type="button">${cardNow() ? `発走<span>${ec}頭が出走</span>` : `次の週へ<span>${ec ? `${ec}頭が出走・出馬表へ` : '出走なし'}</span>`}</button>
+        <button class="skip" id="adv-skip" data-a="skip" type="button" title="出走する週か、何かが起きる週まで進めます（最大12週）" ${ec || lc ? 'disabled' : ''}>出走まで<br>進む</button>
+        <button class="next" id="adv-next" data-a="next" type="button">${cardNow() ? `発走<span>${ec}頭が出走</span>` : `次の週へ<span>${ec ? `${ec}頭が出走・出馬表へ` : lc ? `地方で${lc}頭が出走` : '出走なし'}</span>`}</button>
       </div>
     </div>
     <nav class="tabs" aria-label="画面の切り替え">${TABS.map(([k, l]) => `<button class="tab" type="button" data-a="tab" data-t="${k}" ${S.ui.tab === k ? 'aria-current="page"' : ''}>${l}${tabBadge(k)}</button>`).join('')}</nav>
@@ -37,7 +37,7 @@ function header() {
 }
 
 function tabBadge(k) {
-  if (k === 'race') { const n = entryCount(); return n ? `<span class="bd">${n}</span>` : ''; }
+  if (k === 'race') { const n = entryCount() + locWeekCount(); return n ? `<span class="bd">${n}</span>` : ''; }
   if (k === 'breed' && inSeason()) { const n = byStatus('mare').filter(m => canBreed(m).ok).length; return n ? `<span class="bd">${n}</span>` : ''; }
   return '';
 }

@@ -31,7 +31,7 @@ const saleDays = s => s.md.map((md, i) => { const t = mdLabel(md); return i && m
 // 何を売るセールか
 // 海外のセール（js/core/ovssale.js の s.ovs）は1歳か繁殖牝馬
 const saleWhat = s => s.ovs ? (s.ovs.what === 1 ? '1歳' : '繁殖牝馬') : s.mare ? '繁殖牝馬' : s.mk.map(k => MK[k].age >= 2 ? '2歳' : MK[k].age ? '1歳' : '当歳').join('・');
-// 上場する頭数（ゲームの中。実際の頭数の平方根のおよそ5分の2）
+// 上場する頭数（ゲームの中。若駒のセールは実際の上場の7分の1（season.js の SALE_SCALE）、海外のセールは14分の1（ovssale.js の OVS_SALE_SCALE）。繁殖牝馬のセールは maresale.js の MSALE）
 const saleSize = s => s.ovs ? OVS_LOTS[s.k] || 8 : s.mare ? MSALE[s.mare].lots : s.mk.reduce((a, k) => a + MK[k].n, 0);
 
 // これからのセール（今週を含めて n 件）。w: 通しの週
@@ -64,6 +64,7 @@ function saleWeek(rep) {
 function openSale(s, rep) {
   const rec = { k: s.k, y: S.year, wk: S.week, until: absWeek(), n: saleSize(s), mine: 0, spent: 0 };
   (S.sales ||= []).push(rec);
+  if (S.ui && S.ui.lotShow) delete S.ui.lotShow[s.k];   // 市場の一覧で「さらに」と広げた頭数は、前の年の同じセールから持ち越さない（market.js の lotView）
   const my = consLots(s.k);   // 自分の上場馬（consign.js）
   if (rep) rep.notes.push(`<b>${esc(s.nm)}</b>（${saleDays(s)}・${saleWhat(s)}）が今週開かれます。上場${rec.n}頭（市場）。今週を過ぎると買えません${my.length ? `。あなたの上場馬：${my.map(h => esc(h.nm)).join('・')}（週が終わると結果が出ます）` : ''}`);
 }
@@ -99,6 +100,8 @@ function closeSales(rep) {
   if (mEnd) closeMareSale();
   for (const r of done) {
     const s = SALE_BY[r.k];
+    if (!r.gen && s.mk) herdSkipSale(s);   // 見ないで進めた若駒のセールも、上場したはずの群れの仔を抜く（herd.js。あとのセールの中身が見た・見ないで変わらないように）
+    if (!r.gen && s.ovs && s.ovs.what === 1) ovsHerdSkip(s);   // 海外の1歳のセリも同じ（ovssale.js）
     const lots = !r.gen ? Array.from({ length: r.n }, () => null) : s.mare ? mLeft : [...left.filter(h => SALE_OF_MK[h.sale] === s), ...(s.ovs ? ovsRvLots(r) : [])];   // 海外の繁殖馬のセールは、世界に残したまま上場したライバルの牝馬も
     // 実際のセールの上場馬は、実際の結果のとおり（落札額のある馬はほかの買い手が落札、ない馬は主取）
     const real = s.mare && S.mareSale && S.mareSale.real, sold = lots.filter(h => real && h && h.sale === 1 ? h.px != null : rnd() < s.rate), top = sold.reduce((b, h) => h && (!b || lotPrice(h) > lotPrice(b)) ? h : b, null);

@@ -187,7 +187,25 @@ function startReplay(res) {
   const mo = fxMotion(res), dir = fxDirector(mo), ov = fxOverlay(stage, mo), who = fxJockeyWho(mo);
   res.laps = mo.laps; res.lapF3 = mo.f3; res.lapL3 = mo.l3;   // 結果の表のラップと前半3F・上がり3F（映像の通過時刻から。食い違わない）
   const rs = { A: fxOverhead(cv, mo), B: fxSide(cv, mo), E: fxJockey(cv, mo, { who }) };
-  let view = rViewOf(), raf = 0, last = 0, done = false, li = 0, lastLive = -1e9, top = null;
+  let view = rViewOf(), raf = 0, last = 0, done = false, li = 0, lastLive = -1e9, top = null, prep = null, wasReplay = false;
+  // 騎手目線: この先 20秒で使う清書の絵を先に塗ってから進める（はじめ・騎手目線に替えたとき・目線の馬を替えたとき）。塗るあいだは時計を止めて、いまのコマを描く
+  // （長くても 4秒。前はスタートの直後に十数頭の絵を一度に塗り、重くなった。2026年12月、ユーザー）
+  // 知らせは実況の行に、放送の演出があっても見えるように出す（ふだんは読み上げ用に隠している）。ほかの見せ方にしたら止める。
+  // 前の用意の途中で始めたら、前の知らせの前の文を覚えたまま。用意が終わらなくても 4.5秒で時計を進める
+  const PREP = '騎手目線の絵を用意しています…';
+  let prepText = null;
+  const prepEnd = () => { prep = null; if (prepText != null && call.textContent === PREP) call.textContent = prepText; prepText = null; call.classList.toggle('fx-sr', dir.d); };
+  const prepE = () => {
+    if (typeof fxPartsHold === 'function') fxPartsHold(view === 'E');   // 騎手目線のあいだは、横の映像の絵を焼かない（parts.js）
+    if (view !== 'E' || typeof rs.E.prewarm !== 'function') { if (prep && typeof fxJcPrepareStop === 'function') fxJcPrepareStop(); if (prep) prepEnd(); return; }
+    if (prepText == null) prepText = call.textContent;
+    call.textContent = PREP; call.classList.remove('fx-sr');
+    const p = prep = Promise.race([rs.E.prewarm(Math.max(-1.8, dir.st.t || 0)), new Promise(r => setTimeout(r, 4500))]).then(() => {
+      if (prep !== p) return;
+      prepEnd();
+      if (done) redraw();
+    }, () => { if (prep === p) prepEnd(); });
+  };
   // 絵を戻し終える前に始めたとき（遅い機械で、待つ上限 fxVideoReady を過ぎた）は、戻し終えてから先に焼く仕事を積み直す（積まないと、コマの中で全部焼く）
   if (typeof fxPartsDone === 'function' && !fxPartsDone()) FX_PT.whenReady().then(() => { if (!done) fxPartsWarm(mo); });
   const paint = (s, wdt) => {
@@ -212,25 +230,35 @@ function startReplay(res) {
     if (!document.body.contains(cv)) { stop(); return; }
     raf = requestAnimationFrame(frame);
     const wdt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
-    const s = dir.tick(wdt);
+    const s = dir.tick(prep && view === 'E' ? 0 : wdt);
+    // リプレイに入った（時刻が前へ戻る）ときも、騎手目線なら先に塗る
+    if (s.replay && !wasReplay && view === 'E') prepE();
+    wasReplay = !!s.replay;
     paint(s, wdt);
     if (!s.replay) while (li < ov.lines.length && ov.lines[li].t <= s.t) call.textContent = ov.lines[li++].text;
     if (!dir.d && ts - lastLive > 180) { lastLive = ts; live.innerHTML = liveHtml(s.t <= 0 ? R.slice().sort((a, b) => a.no - b.no) : mo.orderAt(s.t)); }
     if (s.ph === 'done') finish();
   }
-  const ro = new ResizeObserver(() => { rs[view].resize(); ov.resize(); top = null; if (done) redraw(); else dir.st.cut = true; });
-  function stop() { done = true; cancelAnimationFrame(raf); ro.disconnect(); }
+  // 大きさが替わると、騎手目線の絵の大きさ（hi・lo・xs）も替わるので、先に塗り直す（前の用意が続いていれば、それを止めて始め直す）
+  const ro = new ResizeObserver(() => { rs[view].resize(); ov.resize(); top = null; if (done) redraw(); else dir.st.cut = true; if (view === 'E' && prep) prepE(); });
+  function stop() {
+    done = true; cancelAnimationFrame(raf); ro.disconnect();
+    // 閉じたら: 騎手目線の用意を止め、縮めて読んだ組の絵を手放し、横の映像の絵を焼くのを戻す
+    if (typeof fxJcPrepareStop === 'function') fxJcPrepareStop();
+    if (typeof fxJcFreeSrc === 'function') fxJcFreeSrc();
+    if (typeof fxPartsHold === 'function') fxPartsHold(false);
+  }
   // 見せ方の切り替え（S.ui に覚えて、次のレースも同じにする）
   for (const b of document.querySelectorAll('.fx-view button')) b.addEventListener('click', () => {
     view = S.ui.rView = b.dataset.v;
     for (const x of document.querySelectorAll('.fx-view button')) x.setAttribute('aria-pressed', String(x === b));
     $('.fx-who').hidden = view !== 'E';
-    rs[view].resize(); dir.st.cut = true; if (done) redraw(); save();
+    rs[view].resize(); dir.st.cut = true; if (done) redraw(); prepE(); save();
   });
   // 騎手目線の馬（馬番の順。自分の馬に印）
   const sel = $('#rW');
   sel.innerHTML = mo.R.slice().sort((a, b) => a.no - b.no).map(h => `<option value="${h.i}" ${h.i === who ? 'selected' : ''}>${h.no}番 ${esc(h.nm)}${h.mine ? '（自分の馬）' : ''}</option>`).join('');
-  sel.addEventListener('change', () => { rs.E.setWho(+sel.value); dir.st.cut = true; if (done) redraw(); });
+  sel.addEventListener('change', () => { rs.E.setWho(+sel.value); dir.st.cut = true; if (done) redraw(); prepE(); });
   $('#rD').addEventListener('change', e => {
     const on = e.target.checked; setD(on); S.ui.rNoD = !on;
     if (!on && ['photo', 'pause', 'replay'].includes(dir.st.ph)) finish(); else if (done) redraw();
@@ -246,11 +274,12 @@ function startReplay(res) {
   for (const b of document.querySelectorAll('.fx-jump button')) b.addEventListener('click', () => {
     dir.jump(+b.dataset.j); ov.reset();
     li = ov.lines.findIndex(l => l.t > dir.st.t); if (li < 0) li = ov.lines.length;
+    if (view === 'E') prepE();   // 飛んだ先で使う絵を先に塗る
     if (done && dir.st.ph !== 'done') { done = false; last = 0; const r = $('#rbtn'); if (r) r.textContent = '結果へ'; raf = requestAnimationFrame(frame); }
   });
   $('#rS').addEventListener('change', e => { dir.slowmo = S.ui.rSlow = e.target.checked; save(); });
   $('#rM').addEventListener('change', e => { S.ui.rNoMap = !e.target.checked; if (done) redraw(); save(); });
-  rs[view].resize(); ro.observe(stage);
+  rs[view].resize(); ro.observe(stage); prepE();
   paint(dir.tick(0), 0); live.innerHTML = liveHtml(R.slice().sort((a, b) => a.no - b.no));
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) finish(); else raf = requestAnimationFrame(frame);
   return { stop, finish, get done() { return done; } };

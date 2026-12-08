@@ -68,7 +68,9 @@ const feeNow = s => !s ? 0 : s.ovs ? ovsFeeNow(s) : s.real ? (S && S.fees && S.f
 const feeOf = s => s && !(S && S.horses[s.id]) ? feeNow(s) : 0;
 
 // 種牡馬の出どころ: legend（時代を越えた名馬）・now（2026年に日本で供用の種牡馬。js/data/stock.js）・ovs（海外で供用の種牡馬。js/data/ovsstud.js）・own（自家）・rv（引退したライバル）
-const sireKind = s => S && S.horses[s.id] ? 'own' : s.real ? (s.ovs ? 'ovs' : s.era ? 'now' : 'legend') : 'rv';
+// 時代を越えた名馬は、もう供用されていない馬（引退した・死んだ）だけ（ユーザー「現役の種牡馬がなぜか時代を超えた名馬になってる。引退した馬のみ」）。
+// 2026年も供用中の名馬9頭（stand。キタサンブラック・イクイノックスなど）は、ゲームの中でやめる年（studOut）までは2026年の種牡馬、やめたら時代を越えた名馬
+const sireKind = s => S && S.horses[s.id] ? 'own' : s.real ? (s.ovs ? 'ovs' : s.era || (s.stand && (!S || S.year < studOut(s).y)) ? 'now' : 'legend') : 'rv';
 // プレイヤーだけが付けられる名馬: 時代を越えた名馬のうち、2026年に日本で供用されていない馬（ディープインパクト・ドゥラメンテなど）。
 // ライバル・セールの馬・地方と海外の世代の父にはしない（プレイヤーのお楽しみ）。2026年に実際に供用されている9頭（キタサンブラック・イクイノックスなど。
 // stock.js の LEGEND_STAND）は、2026年の種牡馬と同じく、やめる年までライバルの世代の父にもなる
@@ -208,7 +210,11 @@ function tryCover(m, s) {
   return true;
 }
 
-function canBreed(m, s, pv) {
+// 近親（親子・全きょうだい相当。近交係数25%以上）。前は付けられなかったが、実際にもいるので付けられる（仔の下がりは近交係数の分。foalGenes・hlAdj）。
+// 配合の画面は「近親」の印と近交係数を出し、種付けの2度押しの文言に近交係数とクロスを入れる。相性の良い順では下に置き、初めに選ぶ種牡馬にはしない。
+// 釣り合いの自動プレイ（tools/sim/balance.js）とライバルの群れ（herd.js の mateSire。仔の近交係数12.5%から付けない）は付けない
+const CLOSE_KIN = 0.25;
+function canBreed(m, s) {
   if (!inSeason()) return { ok: false, why: '種付けは2〜6月のシーズン中だけできます' };
   if (m.st !== 'mare') return { ok: false, why: '繁殖牝馬ではありません' };
   if (m.preg) return { ok: false, why: `受胎済み（父 ${H(m.preg.si)?.nm || '—'}）` };
@@ -217,7 +223,6 @@ function canBreed(m, s, pv) {
   if (s) {
     if (s.id === m.id) return { ok: false, why: '同じ馬です' };
     if (!standsNow(s)) return { ok: false, why: '種付けをやめた種牡馬です' };
-    if ((pv || preview(s.id, m.id)).F >= 0.25) return { ok: false, why: '近親のため配合できません（近交係数25%以上）' };
     if (S.money < feeOf(s) + (s.ovs ? ovsTrip(s) : 0)) return { ok: false, why: s.ovs ? `資金が足りません（種付け料と、牝馬を${s.ovs.ctry}へ送る費用 ${yen(ovsTrip(s))}）` : '資金が足りません' };
   }
   if (S.money < 0) return { ok: false, why: '資金がマイナスのため種付けできません' };

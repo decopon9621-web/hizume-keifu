@@ -3,7 +3,9 @@
 
 function raceSwitch() {
   const v = S.ui.raceView || 'entry';
-  return `<div class="seg" role="group" aria-label="出走の表示">${[['entry', `${weekLabel()}の出走登録`], ['year', '年間番組表'], ['search', 'レースを探す']].map(([k, l]) => `<button type="button" id="rv-${k}" class="seg-b" data-a="rview" data-v="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>`;
+  const segs = [['entry', `${weekLabel()}の出走登録`], ['year', '年間番組表'], ['search', 'レースを探す'], ['local', `${locTabName()}${locHorses().length ? ` ${locHorses().length}頭` : ''}`]];
+  if (narMode()) segs.unshift(segs.pop());   // 地方の始め方では地元の画面を先に
+  return `<div class="seg" role="group" aria-label="出走の表示">${segs.map(([k, l]) => `<button type="button" id="rv-${k}" class="seg-b" data-a="rview" data-v="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>`;
 }
 
 // Course key for the course viewer: the layout-specific entry when the venue lists one, else the canonical distance.
@@ -23,7 +25,7 @@ function fitsLater(h, p) {
   if (a < 2 || a > 7 || (a === 2 && p.m < 6)) return false;
   return canEnter(h, p, a);
 }
-const schedPool = () => mine().filter(h => h.st === 'train' || h.st === 'young');
+const schedPool = () => mine().filter(h => (h.st === 'train' && !h.loc) || (h.st === 'young' && !narMode()));   // 南関東の所属は JRA の番組に出ない（地方の始め方の育成馬も地元に入る）
 
 // Year schedule: every week of the real program — graded and listed races up front,
 // the rest of the week's races in a fold that is filled when opened.
@@ -89,21 +91,23 @@ function scrollToWeek() {
 function raceView() {
   if (S.ui.raceView === 'year') return raceSwitch() + scheduleView();
   if (S.ui.raceView === 'search') return raceSwitch() + searchView();
+  if (S.ui.raceView === 'local') return raceSwitch() + locView();   // 地方（ui/local.js）
   return raceSwitch() + entryView();
 }
 
 function entryView() {
   ensureEntries();
-  const hs = byStatus('train').sort((a, b) => ageOf(b) - ageOf(a) || b.r.w - a.r.w);
+  const hs = byStatus('train').filter(h => !h.loc).sort((a, b) => ageOf(b) - ageOf(a) || b.r.w - a.r.w), nLoc = locHorses().length;
+  const locNote = nLoc ? `<p class="small muted" style="margin:6px 0">地方に所属する馬が${nLoc}頭います（<button class="linkish small" type="button" data-a="rview" data-v="local">${locTabName()}</button>で今週のレースを選べます）。</p>` : '';
   const w = WEEKS[S.week];
   const top = WEEK_RACES[S.week].filter(p => p.g).sort((a, b) => gradeRank(b.g) - gradeRank(a.g));
   const g1line = top.length ? `<p class="g1line">${top.map(p => `<span>${gradeBadge(p)} ${esc(p.nm)} <small>${p.abroad ? esc(p.abroad) + '・' : ''}${esc(p.venue)}${courseText(p)}・${ageLabel(p.age)}${p.sex ? '牝馬' : ''}</small></span>`).join('')}</p>` : '';
   const lastBtn = lastRep ? `<button class="btn" type="button" data-a="lastrep">${lastRep.y}年${weekLabel(lastRep.wk)}の結果と映像</button>` : '';
   const title = `<h2 class="sec">${S.year}年${weekLabel()}の出走登録<small>${w.dates.map(mdLabel).join('・')} ／ ${w.venues.map(esc).join('・')}${w.sub ? '（前年の番組）' : w.hp ? '（頭数は前年の同じレースの仮置き）' : ''}</small></h2>`;
-  if (!hs.length) return `<div class="race-top">${title}${lastBtn}</div>${g1line}<div class="empty"><p style="margin:0">現役の競走馬がいません。市場で2歳馬を買うか、生まれた仔の成長を待ちましょう。</p><button class="btn" type="button" data-a="tab" data-t="market">市場を見る</button></div>`;
+  if (!hs.length) return `<div class="race-top">${title}${lastBtn}</div>${g1line}${locNote}<div class="empty"><p style="margin:0">${nLoc ? `JRA に登録できる現役馬はいません（地方の馬は「${locTabName()}」でレースを選べます）。` : '現役の競走馬がいません。市場で2歳馬を買うか、生まれた仔の成長を待ちましょう。'}</p><button class="btn" type="button" data-a="tab" data-t="market">市場を見る</button></div>`;
   const voted = !!cardNow(), nAuto = hs.filter(h => !rotLocked(h)).length;
   return `<div class="race-top">${title}<div style="display:flex;gap:8px;flex-wrap:wrap">${lastBtn}${voted ? '<button class="btn primary" type="button" data-a="card">出馬表を見る</button>' : nAuto ? `<button class="btn" type="button" data-a="auto" title="「自分で決める」にした馬のほかは、登録を消して調教師の予定に戻します">おまかせで全部（${nAuto}頭）</button>` : ''}</div></div>
-    ${g1line}
+    ${g1line}${locNote}${tripConsultView(hs)}
     ${voted ? '' : lowChanceNote(hs)}
     ${voted ? '<p class="small" style="margin:8px 0">出馬投票を済ませました。出走馬・枠順・騎手は出馬表のとおりで、今週の登録・作戦・騎手はもう変えられません（来週から先の予定は変えられます）。「発走」で今週のレースを走らせます。</p>' : ''}
     ${dayBar()}

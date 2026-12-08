@@ -22,7 +22,7 @@ const cmtBlock = c => c ? `<div class="cmts"><p><b>${esc(c.jn)}騎手</b>「${c.
 // 隠しているレースがあるあいだは、結果の分かるできごと・賞金も隠し、後ろの画面も前の週のまま（レポートを閉じるか、全部を出したら戻す）
 function showReport(rep) {
   const hidden = rep.races.some(r => !r.seen);
-  const races = rep.races.map((res, i) => `<li><div class="rr-h">${gradeBadge(res.rc)}<b>${esc(res.rc.nm)}</b><span class="small muted">${mdLabel(res.rc.md)} ${esc(res.venue)}${res.rc.r ? res.rc.r + 'R' : ''} ${res.rc.sf}${res.rc.dist}m ・ ${res.runners.length}頭</span><button class="btn sm${res.seen ? '' : ' primary'}" type="button" data-a="replay" data-i="${i}">映像</button>${res.seen ? '' : `<button class="btn sm" type="button" data-a="reveal" data-i="${i}">結果を見る</button>`}</div>
+  const races = rep.races.map((res, i) => `<li><div class="rr-h">${gradeBadge(res.rc)}<b>${esc(res.rc.nm)}</b><span class="small muted">${mdLabel(res.rc.md)} ${esc(res.venue)}${res.rc.night ? '☆' : ''}${res.rc.r ? res.rc.r + 'R' : ''} ${res.rc.sf}${res.rc.dist}m ・ ${res.runners.length}頭</span><button class="btn sm${res.seen ? '' : ' primary'}" type="button" data-a="replay" data-i="${i}">映像</button>${res.seen ? '' : `<button class="btn sm" type="button" data-a="reveal" data-i="${i}">結果を見る</button>`}</div>
       <ul>${res.seen ? res.runners.map((r, j) => r.mine ? `<li><b class="${j === 0 ? 'p1' : ''}">${r.stop ? '中止' : `${j + 1}着`}</b> ${esc(r.nm)} <span class="muted small">${r.pop}番人気</span>${r.stop ? '' : ` <span class="small">${fmtTime(Math.round(r.time * 10) / 10)} ・ 指数${tiCell(r.ti, tiStd(res.rc))}</span>`}${r.fuV ? ' <span class="small">不利</span>' : ''}${r.take ? ` <b class="pos">+${yen(r.take)}</b>` : ''}${cmtBlock(r.cmt)}</li>` : '').join('')
         : `<li class="small muted">${res.runners.filter(r => r.mine).map(r => esc(r.nm)).join('・')}：結果は映像のあとで</li>`}</ul></li>`).join('');
   const done = () => { if (viewHold) holdView(false); };
@@ -42,7 +42,7 @@ function showReport(rep) {
 function leadSection(L) {
   const fee = r => r.f0 > 0 ? (r.f1 !== r.f0 ? `${yen(r.f0)} → <b>${yen(r.f1)}</b>` : yen(r.f0)) : '—';
   const cls = r => r.f1 > r.f0 ? 'up' : r.f1 < r.f0 ? 'dn' : '';
-  const row = (r, i) => `<tr${r.kind === 'own' ? ' class="me"' : ''}><td class="n">${i}</td><td>${esc(r.s.nm)}${r.kind === 'legend' && !r.s.stand ? ' <small class="muted">名馬</small>' : ''}</td><td class="n">${r.n}</td><td class="n">${r.w}</td><td class="n">${r.gw}</td><td class="n">${r.g1}</td><td class="n">${yen(r.e)}</td><td class="n ${cls(r)}">${fee(r)}</td></tr>`;
+  const row = (r, i) => `<tr${r.kind === 'own' ? ' class="me"' : ''}><td class="n">${i}</td><td>${esc(r.s.nm)}${r.kind === 'legend' ? ' <small class="muted">名馬</small>' : ''}</td><td class="n">${r.n}</td><td class="n">${r.w}</td><td class="n">${r.gw}</td><td class="n">${r.g1}</td><td class="n">${yen(r.e)}</td><td class="n ${cls(r)}">${fee(r)}</td></tr>`;
   const rank = new Map(Object.entries(S.leadLast && S.leadLast.y === L.y ? S.leadLast.rank : {}).map(([id, v]) => [id, v[0]]));
   const extra = [...L.own, ...L.moves].filter((r, i, a) => a.indexOf(r) === i && !L.top.includes(r)).sort((x, y) => (rank.get(x.id) || 1e9) - (rank.get(y.id) || 1e9));
   return `<section><h3>${L.y}年の種牡馬リーディングと種付け料の見直し</h3>
@@ -54,14 +54,19 @@ function leadSection(L) {
 // 年間総括のリーディングの順位（[順位, 数に入った数]。出走がなければ none）
 const ldRankLine = (lab, r, none) => r ? `${lab}　<b class="goldt" style="font-size:20px">${r[0]}位</b> <span class="small muted">／${r[1].toLocaleString('ja-JP')}</span>` : `${lab}　<span class="muted">${none}</span>`;
 function showYear(y) {
+  // 地方のリーディングの順位と表彰（narleading.js・narrecords.js）。地方の始め方では中央より先に
+  const nar = y.ld && y.ld.nar && typeof nlYearHtml === 'function' ? nlYearHtml(y.ld.nar) : '';
   showModal(`<div class="sheet" role="dialog" aria-label="シーズン総括">
     <div class="sheet-head"><div><p class="eyebrow">シーズン総括</p><h2>${y.y}年の${esc(S.farm)}</h2></div><button class="x-btn" type="button" data-a="close" aria-label="閉じる">×</button></div>
     <div class="sheet-body">
       <div class="kpis"><div><small>出走</small><b>${y.n}</b></div><div><small>勝利</small><b>${y.w}</b></div><div><small>重賞勝利</small><b>${y.gw}</b></div><div><small>G1勝利</small><b>${y.g1}</b></div><div><small>獲得賞金</small><b>${yen(y.e)}</b></div><div><small>種付け料収入</small><b>${yen(y.stud)}</b></div></div>
       ${y.titles.length ? `<section><h3>今年のG1</h3><ul class="notes">${y.titles.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
+      ${narMode() ? nar : ''}
+      <section>${nar ? '<h3>中央（JRA）</h3>' : ''}
       <p style="margin:0">${ldRankLine('生産者リーディング', y.lb, '自家生産馬のJRAの出走はありませんでした')}</p>
       <p style="margin:4px 0 0">${ldRankLine('馬主リーディング', y.lo, 'JRAの出走はありませんでした')}</p>
-      <p class="small muted" style="margin:6px 0 0">順位は本賞金の順（ゲームで走らせたJRAのレース）。成績タブで騎手・調教師・種牡馬のリーディングと、ほかの年も見られます</p>
+      <p class="small muted" style="margin:6px 0 0">順位は本賞金の順（ゲームで走らせたJRAのレース）。成績タブで騎手・調教師・種牡馬のリーディングと、ほかの年も見られます</p></section>
+      ${narMode() ? '' : nar}
       ${exportHint()}
     </div>
     <div class="sheet-foot"><button class="btn primary" type="button" data-a="close">${y.y + 1}年へ</button></div></div>`);

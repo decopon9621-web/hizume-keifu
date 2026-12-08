@@ -33,7 +33,7 @@ function jockeyComment(res, r, h) {
       : { ハナ: P('a0', ['ハナを切って', '先手を取って', '逃げる形で']), 好位: P('a1', [p1 <= 3 ? `${p1}番手につけて` : '好位につけて', '前目の位置で流れに乗って']),
         中団: P('a2', ['中団で脚を溜めて', '馬群の中でじっと我慢して', `${p1}番手あたりで運んで`]), 後方: P('a3', ['後方で脚を溜めて', '後ろから', 'じっくり後ろに構えて']) }[at];
     const why = !win && front && pace === 'ハイ' ? 'ペースが速かった分、' : !win && !front && pace === 'スロー' ? 'スローで前も止まらず、' : '';
-    const B = win ? (front ? P('bw1', ['直線も押し切ってくれました。', '最後までしっかり脚を使ってくれました。', '直線は後続を寄せつけませんでした。']) : P('bw2', ['直線で鋭く伸びて差し切りました。', '最後はきっちり捕まえてくれました。', '外に出してからの伸びは見事でした。']))
+    const B = win ? (p4 === 1 ? P('bw1', ['直線も押し切ってくれました。', '最後までしっかり脚を使ってくれました。', '直線は後続を寄せつけませんでした。']) : P('bw2', ['直線で鋭く伸びて差し切りました。', '最後はきっちり捕まえてくれました。', '外に出してからの伸びは見事でした。']))
       : gain >= 3 ? P('bg', [`直線ではよく伸びていますが、${lens > 3 ? '前との差が大きすぎました' : '届きませんでした'}。`, '最後はいい脚を使っていますが、追い出してから時間がかかりました。'])
         : gain <= -3 ? P('bd', ['直線で止まってしまいました。', '直線の入り口で一杯になりました。', '4コーナーまでは手応えがありましたが、最後は苦しくなりました。'])
           : P('bx', ['直線は同じ脚色になってしまいました。', '最後はジリジリとしか伸びませんでした。', '直線で伸び切れませんでした。']);
@@ -72,6 +72,7 @@ function trainerComment(res, r, h) {
   if (h.st !== 'train') return P('gone', ['ここまでよく頑張ってくれました。', 'お疲れさまでした。この馬には本当に感謝しています。']);
   if (isInj(h)) { const m = WEEKS[h.injW % WEEKS.length].m; return P('inj', [`残念ながら故障が見つかりました。治療に専念させて、${m}月ごろの復帰を目指します。`, `脚元に異常が出たので、休ませます。復帰は${m}月ごろの見込みです。`]); }
   const ran = res.runners.filter(x => !x.stop), fin = ran.indexOf(r) + 1, out = [];
+  if (h.loc) return locTrainerComment(res, r, h, fin, P);   // 南関東の所属（local.js）
   // 1文目: 結果とクラス
   if (fin === 1) {
     if (isG1(rc)) out.push(P('g1', ['最高の結果です。馬をほめてあげたい。', 'スタッフ一同、本当にうれしいです。']));
@@ -102,7 +103,7 @@ function raceComments(rep) {
   for (const res of rep.races) for (const r of res.runners) {
     if (!r.mine) continue;
     const h = S.horses[r.hid]; if (!h) continue;
-    const t = ensureTrainer(h), jk = jockeyComment(res, r, h), tr = trainerComment(res, r, h);
+    const t = h.loc ? locTrainer(h) : ensureTrainer(h), jk = jockeyComment(res, r, h), tr = trainerComment(res, r, h);   // 南関東の所属（引退した馬も）は、その場の調教師
     r.cmt = { jk, tr, jn: jkLabel(r), tn: t.nm };
     const e = h.hist && h.hist[0];
     if (e && e[0] === res.y && e[2] === res.rc.nm) e[18] = [jk, tr, t.nm];
@@ -113,6 +114,7 @@ function raceComments(rep) {
 // レース前の調教師のコメント（追い切り・状態・意気込み）。出走登録の画面と出馬表に出す。
 // 今の力・疲れ・前走からの間隔と、ローテーションの予定（目標・前哨戦・登録）・見込みの印から作る（保存しない。同じ週なら同じ文）
 function preComment(h, p) {
+  if (h.loc) return locPreComment(h, p);   // 南関東の所属の馬（交流重賞の出馬表。local.js）
   const rc = raceOf(p), key = [S.year, S.week, p.id, h.id, 'pre'], P = (tag, list) => cmtPick(key, tag, list);
   const t = ensureTrainer(h), now = absWeek(), iv = h.lastW != null ? now - h.lastW : null, u = k => hashU(S.seed || 1, 'oikiri', S.year, S.week, h.id, k);
   // 最終追い切り: 美浦は坂路かWコース、栗東は坂路かCW。時計は今の力と疲れと調子（厩舎の見立て）から（強い馬・疲れのない馬・調子の良い馬ほど速い）

@@ -34,6 +34,7 @@ function courseView() {
         <div><dt>最初のコーナーまで</dt><dd>${d.c1 ? `約${d.c1}m${d.fc ? `（${esc(d.fc)}）` : ''}` : '—'}</dd></div>
         <div><dt>通るコーナー</dt><dd>${d.cn != null ? d.cn + 'つ' : '—'}</dd></div>
         ${d.ch && d.st !== 'main' ? `<div><dt>${d.st === 'turf_start' ? '芝を走る距離' : 'ポケットから本線まで'}</dt><dd>約${d.ch}m</dd></div>` : ''}
+        ${sf === 'ダ' && DIRT_RAIL[v] ? `<div><dt>馬場の癖</dt><dd>${esc(DIRT_RAIL[v].note)}</dd></div>` : ''}
       </dl>
       ${races.length ? `<p class="g1line">${races.map(g => `<span>${gradeBadge(g)} ${esc(g.nm)}</span>`).join('')}</p>` : ''}
       <div><button class="btn primary" type="button" data-a="demo">デモレースを見る</button></div>

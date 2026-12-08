@@ -17,7 +17,8 @@ const raceFromId = id => raceOf(PROGRAM_BY_ID.get(id));
 // 馬のクラス: 0=未勝利（新馬を含む） 1〜3=1〜3勝クラス 4=オープン
 // （オープン・リステッド・重賞を勝つか4勝でオープン。2歳は2勝で）。a を渡すとその年齢として数える
 const LEVEL = { shinba: 0, mishori: 0, c1: 1, c2: 2, c3: 3, op: 4 };
-const horseLevel = (h, a = ageOf(h)) => (h.r.gw > 0 || h.r.ow > 0 || h.r.w >= 4 || (a === 2 && h.r.w >= 2)) ? 4 : Math.min(3, h.r.w);
+// 地方の競走を走った馬と地方の所属の馬は、JRA の決まりのとおり収得賞金で（locjra.js の skLevel。地方の勝ちは JRA のクラスの勝ちに数えない）
+const horseLevel = (h, a = ageOf(h)) => narLevelOn(h) ? skLevel(h.r.sk || 0, a) : (h.r.gw > 0 || h.r.ow > 0 || h.r.w >= 4 || (a === 2 && h.r.w >= 2)) ? 4 : Math.min(3, h.r.w);
 const horseClass = h => { const L = horseLevel(h); return L === 0 ? (h.r.n === 0 && ageOf(h) === 2 ? 'shinba' : 'mishori') : ['', 'c1', 'c2', 'c3', 'op'][L]; };
 const ageFits = (age, a) => age === '2' ? a === 2 : age === '3' ? a === 3 : age === '3+' ? a >= 3 : a >= 4;
 
@@ -31,16 +32,17 @@ function canEnter(h, p, a = ageOf(h)) {
   if (p.cls !== 'op') return LEVEL[p.cls] >= L;
   if (h.r.w < 1) return false;
   // 海外: G1はG1馬か重賞2勝以上、それ以外はオープン馬（ライバルは rvCanEnter で招待の目安も）。地方の交流重賞: オープン馬（2歳は1勝でも）、JpnIは重賞勝ちも
+  if (p.abroad) { const t = tripEnterGate(h, p, a); if (t != null) return t; }   // 招待競走（自分の馬は調教師の相談で登録したとき）とケンタッキーダービー（点の招待）。expedition.js
   if (p.abroad) return p.g === 'G1' ? h.r.g1 >= 1 || h.r.gw >= 2 : L === 4;
   if (p.nar) return (L === 4 || (a === 2 && h.r.w >= 1)) && (!isG1(p) || h.r.gw >= 1 || h.r.w >= 2 || a === 2);
   if (isG1(p)) return h.r.gw >= 1 || h.r.w >= 2 || p.age === '2' || p.age === '3';   // 2・3歳のG1は1勝馬も申し込める（収得賞金の順で決まる）
   return true;
 }
 
-// 今週出られるレース（2歳は6月から）
+// 今週出られるレース（2歳は6月から）。南関東の所属の馬は JRA のレースに出ない（地元のレースと交流重賞は local.js の locOptions）
 function eligible(h) {
   const a = ageOf(h);
-  if (h.st !== 'train' || isInj(h) || (a === 2 && S.month < 6)) return [];
+  if (h.st !== 'train' || h.loc || isInj(h) || (a === 2 && S.month < 6) || jraWaiting(h)) return [];   // jraWaiting: 地方から移籍して JRA の登録・入厩を待つ間（locjra.js）
   return WEEK_RACES[S.week].filter(p => canEnter(h, p, a)).map(raceOf);
 }
 
@@ -61,12 +63,13 @@ const evAt = (rc, margin) => rc.prize * ownerRate(rc, 1) * (winP(margin) + 0.22 
 // 自分の馬なら、そのレースに申し込む予定のライバルのいちばん強い馬の、高いほう。自分の馬の海外の見込みは遠征の不利を引く。
 // 申し込む予定の JRA のライバルも当日は同じ遠征の不利を引かれるので、ライバルの水準からも引く（地元のその場の馬の水準からは引かない）。
 // ライバルが遠征を選ぶときの見込みには入れない（遠征の頭数は実際の頭数に合わせて選ぶ。rivals.js の rvChoose）
-function evOf(h, rc) {
+// evMargin: 期待値（evAt）を計らない形（planOf。レース選びでは何万回も引き、期待値は planVal で計り直すので）
+function evMargin(h, rc) {
   const own = !!(S && S.rv && S.horses[h.id]), away = own && rc.abroad ? ovsAway(rc) : 0;
   const bar = Math.max(rc.str + fieldMax(rc.field), own ? planTop(rc) - away : 0);
-  const margin = effRating(h, rc) + dayAdj(h, rc) - bar - away;
-  return { margin, ev: evAt(rc, margin), bar };
+  return { margin: effRating(h, rc) + dayAdj(h, rc) - bar - away, bar };
 }
+function evOf(h, rc) { const o = evMargin(h, rc); return { margin: o.margin, ev: evAt(rc, o.margin), bar: o.bar }; }
 // 画面に出す見込み（出走登録と検索の印・調教師のコメント・騎手が依頼を受けるか）。名前のない馬の強さの水準を、いまの散らばり（fillOf）に合わせる
 // （fieldMax は散らばり 3 のときの勝ち負けの水準。そのままだと、新馬・未勝利で◎の馬が1番人気になるのは4回に1回ほどだった）。
 // レース選び（evOf の margin。おまかせ・ライバル・下限）は変えない（ライバルの世界の出走の割合は前の水準で合わせてある）。
@@ -118,7 +121,7 @@ function fitMul(h, rc) {
 }
 // レースの値打ち（期待値に勝ち上がりの分を足し、大きなレースの重みと適性の分を掛ける）。margin を渡すと、その見込みで計る（先の週の予定）
 const planVal = (h, rc, margin, L = horseLevel(h)) => (evAt(rc, margin) + (L < 4 ? CLASS_UP[L] * winP(margin) : 0)) * (PRESTIGE[rc.g] || 1) * fitMul(h, rc);
-const planOf = (h, rc) => { const { margin } = evOf(h, rc); return { margin, v: planVal(h, rc, margin) }; };
+const planOf = (h, rc) => { const { margin } = evMargin(h, rc); return { margin, v: planVal(h, rc, margin) }; };
 const planEv = (h, rc) => planOf(h, rc).v;
 
 // ---- 調教師の決まりごと（おまかせのローテーションとライバルで同じ。docs/mechanics.md「ローテーション」） ----
@@ -167,7 +170,11 @@ function debutOK(h, a, m, now) {
 const RV_ABROAD = { pull: 3, floor: -8 };
 // ライバルの JRA の G1 は、下限を LUCK.rvG1 だけ下げる（当日の運を実際の大きさにしたので、見込みの薄い馬でも G1 を勝つことがある。実際の G1 は16〜18頭が走る。
 // 下げないと G1 の出走馬のうちライバルが約4分の1で、名前のない馬の G1 勝ちが半分を超えた）
-const marginOK = (h, p, a, margin, rival) => rival && p.abroad ? margin >= RV_ABROAD.floor : challengeOK(h, p, a, margin - (rival && isG1(p) ? LUCK.rvG1 : 0));
+// ライバルの JRA の G2・G3 も LUCK.rvGr だけ下げる（実際のオープン馬は無印の人気薄でも重賞に出る）。3歳のライバルの同じ性のクラシックは、さらに LUCK.rvCl だけ
+const CLASSICS = { M: new Set(['皐月賞', '日本ダービー', '菊花賞']), F: new Set(['桜花賞', 'オークス', '秋華賞']) };
+const classicFor = (h, p, a) => a === 3 && !p.extra && !h.gel && CLASSICS[h.sx === 'F' ? 'F' : 'M'].has(p.nm);
+const rvFloorAdj = (h, p, a) => (isG1(p) ? LUCK.rvG1 : isGraded(p) && !p.extra ? LUCK.rvGr : 0) + (classicFor(h, p, a) ? LUCK.rvCl : 0);
+const marginOK = (h, p, a, margin, rival) => rival && p.abroad ? margin >= RV_ABROAD.floor : challengeOK(h, p, a, margin - (rival ? rvFloorAdj(h, p, a) : 0));
 // ライバルの出られるレース。海外の G1 は、レーティングがG1の基準（113ポンド）以上のオープン馬も（実際の招待はレーティングで決まる。
 // 最初の世界のライバルは戦績が2026年の分だけで、G1馬・重賞2勝の馬が少ない）
 const rvCanEnter = (h, p, a = ageOf(h)) => canEnter(h, p, a) || (!!p.abroad && p.g === 'G1' && (ratingOf(h) ?? 0) >= RATING_LBS.lbs && canEnter(h, { ...p, g: 'G2' }, a));
@@ -182,7 +189,8 @@ function enterList(h, a, wk) {
   let L = m.get(key);
   if (!L) {
     L = { ps: [], ok: [] };
-    for (const p of WEEK_RACES[wk]) { const ok = canEnter(h, p, a); if (ok || (p.abroad && p.g === 'G1' && canEnter(h, { ...p, g: 'G2' }, a))) { L.ps.push(p); L.ok.push(ok); } }
+    // 海外の大レースは馬ごとに確かめ直す（ok を false に。招待競走の自分の馬の登録とケンタッキーダービーの招待は馬ごとに違い、組では決まらない。expedition.js の tripEnterGate）
+    for (const p of WEEK_RACES[wk]) { if (p.abroad) { L.ps.push(p); L.ok.push(false); continue; } const ok = canEnter(h, p, a); if (ok) { L.ps.push(p); L.ok.push(ok); } }
     m.set(key, L);
   }
   return L;
@@ -198,7 +206,9 @@ function weekOptions(h, a, wk, now, rival = false) {
     const p = ps[i];
     if (h.fat > fatLimit(p) || (!(L && L.ok[i]) && !enterOK(h, p, a, rival)) || summerRest(h, p) || (rival && fillyPass(h, p, a, now))) continue;
     const rc = raceOf(p), { margin, v: ev } = planOf(h, rc);
-    if (ev > 0 && marginOK(h, p, a, margin, rival)) out.push({ rc, ev, p, raw: !rival || !!p.g });   // ライバルは重賞だけ（何百頭もいるので。条件戦は混み具合のぶれが大きくない）
+    // ケンタッキーダービーの招待を受けたライバル（canEnter で招待を見る。expedition.js）は、見込みが薄くても行く（実際の Japan Road・UAEダービーの馬は5〜13着）
+    const kydGo = rival && p.nm === KYD.nm;
+    if (kydGo || (ev > 0 && marginOK(h, p, a, margin, rival))) out.push({ rc, ev: kydGo ? Math.max(ev, KYD.goEv) : ev, p, raw: !rival || !!p.g });   // ライバルは重賞だけ（何百頭もいるので。条件戦は混み具合のぶれが大きくない）
   }
   out.sort((x, y) => y.ev - x.ev);
   for (let i; (i = out.findIndex(o => o.raw)) >= 0 && i < 2;) {
@@ -244,6 +254,7 @@ function ensureEntries() {
   const voted = typeof cardNow === 'function' && !!cardNow();
   calcBatch(() => {
     for (const h of byStatus('train')) {
+      if (h.loc) continue;   // 南関東の所属（JRA の調教師と予定を付けない。local.js）
       ensureTrainer(h);   // 入厩した馬・買った馬・古いセーブの馬に調教師を付ける
       const cur = S.entries[h.id];
       if (!voted && (cur === undefined || (cur !== 'rest' && !eligible(h).some(r => r.id === cur)))) S.entries[h.id] = rotPick(h);
@@ -290,7 +301,8 @@ function timeFit(sf, dist, venue, lay) {
   return v + venueFit(sf, dist, venue, lay);
 }
 // 場とコースのずれ（距離ごとのずれを除いた分）。地方・海外の場は、場ごとの1kmあたりのずれ（VENUE_TIME）も入る
-const venueFit = (sf, dist, venue, lay) => { const k = `${venue}${sf}${dist}${lay || ''}`; return (VENUE_TIME[venue + sf] || 0) * dist / 1000 + (COURSE_TIME[k] ?? EXTRA_COURSE_TIME[k] ?? 0); };
+// LOC_COURSE_TIME: 南関東の地元のレースだけが使うコース（js/data/local.js）
+const venueFit = (sf, dist, venue, lay) => { const k = `${venue}${sf}${dist}${lay || ''}`; return (VENUE_TIME[venue + sf] || 0) * dist / 1000 + (COURSE_TIME[k] ?? EXTRA_COURSE_TIME[k] ?? LOC_COURSE_TIME[k] ?? 0); };
 // 地方・海外の勝ち馬の上がり3Fのずれ: 場とコースのずれのうち最後の600mの分（同じ割合で遅い・速いとみる）に、場ごとに残ったずれ（VENUE_UP。実際の上がりのある地方とフレミントン）を足す
 const extraUp = rc => venueFit(rc.sf, rc.dist, rc.venue, rc.lay) * 600 / rc.dist + (VENUE_UP[rc.venue + rc.sf] || 0);
 
@@ -385,6 +397,14 @@ const rcLuck = rc => rc.g === 'G1' && !rc.extra ? LUCK.g1 : 1;
 // レースごとの当日の運の t 分布の自由度: JRA の G1 は LUCK.nuG1（裾が細い。人気薄の大駆けが少ない）
 const rcNu = rc => rc.g === 'G1' && !rc.extra ? LUCK.nuG1 : LUCK.nu;
 // 名前のない馬の走った回数: 出走馬の決め方で引いた回数（zo.n）か、クラスからの目安
+// JRA の条件戦（1〜3勝クラス）の当日の運の倍率: 名前のある馬（ライバルと自分の馬）の割合 s で 1 − LUCK.cond × s（data/races.js の LUCK.cond。名前のない馬だけなら1）
+const COND_CLS = new Set(['c1', 'c2', 'c3']);
+// オープン（リステッド・G2・G3。G1 は LUCK.g1）も同じ形で LUCK.opN（名前のある馬だけで重賞が埋まると、上位の力が詰まって1番人気の勝ちが実際より少なかった）
+const condLuck = (rc, F) => {
+  if (rc.extra || !F.length) return 1;
+  const k = COND_CLS.has(rc.cls) ? LUCK.cond || 0 : rc.cls === 'op' && !isG1(rc) ? LUCK.opN || 0 : 0;
+  return k ? 1 - k * F.filter(r => r.rid || r.mine).length / F.length : 1;
+};
 const fillRuns = (rc, zo) => zo && zo.n != null ? zo.n : rc.cls === 'shinba' ? 0 : rc.cls === 'mishori' ? 3 : 10;
 function setOdds(F) {
   const am = F.reduce((t, r) => t + (r.lm || 1), 0) / F.length;
@@ -408,7 +428,8 @@ function makeField(rc, hs, opt = {}) {
   const ljTaken = new Set();   // 地元の馬の騎手（同じレースで重ならないように）
   const F = [...hs, ...rivals].map(h => {
     const away = rgAway(h, rc);   // 遠征の不利（JRA のレースに来た海外の馬・海外の大レースの日本の馬。world.js）
-    const age = ageOf(h), A = effRating(h, rc) - away, own = !!S.horses[h.id], lp = !own && h.rg ? rgPeople(h, ljTaken) : null, t = own ? ensureTrainer(h) : lp ? null : rvTrainer(h), ow = lp ? lp.ow : ownerOf(h);
+    // 南関東の所属の自分の馬は、その場の厩舎と主戦騎手（local.js。厩舎の持ち味はない）。馬主は自分の牧場
+    const age = ageOf(h), A = effRating(h, rc) - away, own = !!S.horses[h.id], lp = own ? (h.loc ? locPeople(h, ljTaken) : null) : h.rg ? rgPeople(h, ljTaken) : null, t = own && !lp ? ensureTrainer(h) : lp ? null : rvTrainer(h), ow = lp && !own ? lp.ow : ownerOf(h);
     return { mine: own, hid: own ? h.id : undefined, rid: own ? undefined : h.id, nm: h.nm, nm0: h.nm0, rn: h.rn, silk: ow.silk, owNm: ow.nm, owId: ow.id || null, tr: t ? t.id : null, trNm: t ? t.ab : lp.tr, blk: t ? t.blk : lp.lab, local: !!lp, lj: lp ? lp.jk : null, lp: null, lw: null, risk: injP(h) / INJ_BASE, ...bwToday(h, rc),
       trf: t ? trDay(trFx(t), rc, h.lastW != null ? absWeek() - h.lastW : null, own ? finOf(h) : 0) : 0,   // 地元の馬（厩舎の持ち味なし）は0（その場の地元の馬と同じ）
       ...condRun(h, rc),
@@ -420,7 +441,10 @@ function makeField(rc, hs, opt = {}) {
     const zf = fz && fz[F.length - hs.length - rivals.length], zo = zf != null && typeof zf === 'object' ? zf : null, z0 = zo ? zo.z : zf;
     // 性: 出走馬の決め方の申込馬と同じ割合（FILL.female。牝馬は 条件戦33%・オープン18%・重賞14%・G1 11%。2026年の実際の出走）。強さ A は性を込みにした当日の強さ（牝馬の差 sexAdj は足さない）。
     // 散らばりは fillOf（実際の点）。z を渡されなければ、ここで引く（G1 の形は fillZ）
-    const A = rc.str + (z0 != null ? z0 : fillZ(rc, gauss())) * fillOf(rc), sx = rc.sex === 'F' || rnd() < FILL.female[isG1(rc) ? 'g1' : isGraded(rc) ? 'graded' : rc.cls === 'op' ? 'op' : 'cond'] ? 'F' : 'M';
+    // 名前のある馬の水準の牡馬混合レース（entry.js の namedLevel）の名前のない馬は牡馬: 牝馬は名前のある馬だけで実際の割合ほど出ている（牡馬混合の重賞の出走の約16%。実際12〜15%）。
+    // 名前のない牝馬は強さを性と別に引くので、勝ってライバルになると（rivals.js の rvPromote）牡馬と同じ強さの牝馬になり、10年で牡馬混合の G1 の牝馬の勝ちが約21%（実際 約12%）になった
+    const A = rc.str + (z0 != null ? z0 : fillZ(rc, gauss())) * fillOf(rc), fem = rc.sex === 'F' || rnd() < FILL.female[isG1(rc) ? 'g1' : isGraded(rc) ? 'graded' : rc.cls === 'op' ? 'op' : 'cond'];
+    const sx = fem && (rc.sex === 'F' || !namedLevel(rc)) ? 'F' : 'M';   // 乱数は前と同じ順（強さ、性）に引く
     const age = rc.age === '2' ? 2 : rc.age === '3' ? 3 : rc.age === '3+' && mo >= 6 && rnd() < 0.25 ? 3 : rc.age === '4+' && mo <= 3 && rnd() < 0.35 ? 4 : 4 + Math.floor(rnd() * 3);
     // 地方・海外のレースの、JRAから申し込んでいない馬は地元の馬（所属・国、騎手・調教師・馬主は地方・海外の名簿から。名前は冠名なし）
     const z = (A - rc.str) / fillOf(rc), local = !!rc.extra && !zo, lp = local ? localPeople(rc, ljTaken) : null, ow = lp ? lp.ow : ownerPick(z), nm = npcName(used, lp ? null : ow);
@@ -464,6 +488,15 @@ function luckZ(nu = LUCK.nu) {
   let c = 0; for (let i = 0; i < nu; i++) c += gauss() ** 2;
   return gauss() / Math.sqrt(c / nu) * Math.sqrt((nu - 2) / nu);
 }
+// 最後の cn 個のコーナーの地点（レースの進み 0〜1。ゴール側から数える）。コースの形（makeLoop。映像の fxGeom と同じコーナーの位置）から出す。
+// 形が分からない・コーナーが足りないときは、前の決めごと（最初 0.1・最後 0.65。1つだけなら 0.45）
+function cornerAt(rc, cn) {
+  if (!cn) return [];
+  const { v, d } = courseInfo(rc.venue, rc.sf, rc.dist, rc.lay), lp = v.loops && v.loops[d.lp], left = [];
+  if (lp && d.st !== 'straight') { const L = makeLoop(lp, 0); for (const s of L.corners) for (let k = L.lap - s; k < rc.dist - 5; k += L.lap) left.push(k); }
+  if (left.length < cn) return Array.from({ length: cn }, (_, c) => cn === 1 ? 0.45 : 0.1 + 0.55 * c / (cn - 1));
+  return left.sort((a, b) => a - b).slice(0, cn).reverse().map(k => 1 - k / rc.dist);
+}
 // 出走馬を走らせる。出馬投票のあとに取り消した馬がいれば、人気を数え直す（枠順はそのまま）
 function runField(fd) {
   const rc = fd.rc, F = fd.F, N = F.length, sf = rc.sf, turf = sf === '芝', mo = mdMonth(rc.md);
@@ -471,11 +504,11 @@ function runField(fd) {
   const xExp = clamp(paceMean(rc, N) / 0.9, -1, 1), stOf = posBonus(rc, lam);
   setOdds(F);
   // 当日の運・掛かり・出遅れ・序盤の位置
-  const nu = rcNu(rc);
+  const nu = rcNu(rc), cl = condLuck(rc, F);
   F.forEach(r => {
     r.kk = rnd() < (r.pf1 !== null ? kakariP(r.tm, r.int, xExp) : 0.05);
     r.dk = rnd() < (r.pf1 !== null ? deokureP(r.tm) : 0.04);
-    r.eps = luckZ(nu) * r.sig * (LUCK.sf[sf] ?? 1) * (turf ? 1 + 0.25 * lam : 1) * (turf && r.dk && r.rel < 1 / 3 ? 1.15 : 1);
+    r.eps = luckZ(nu) * r.sig * (LUCK.sf[sf] ?? 1) * cl * (turf ? 1 + 0.25 * lam : 1) * (turf && r.dk && r.rel < 1 / 3 ? 1.15 : 1);
     r.cdx = (r.cd || 0) * (turf ? 1 + 0.25 * lam : 1);   // 調子（当日の運と同じく、芝の道悪では差が広がる。trf・cd のない出馬表（前の版のセーブ）は0）
     r.q = TACTIC_Q[r.tac] + 0.25 * (r.es - 70) + (turf ? GATE_GAMMA : 0) * (0.5 - r.rel) + 0.3 * (r.eps + r.cdx) + gauss() * 3 + (r.kk ? 6 : 0) - (r.dk ? 10 : 0);
   });
@@ -500,6 +533,7 @@ function runField(fd) {
     const lm = r.lm || 1, sb = r.sig / lm;
     r.lc = clamp(r.eps / lm, -2.5 * sb, 2.5 * sb);   // 経験の倍率を除いて切った運（前の尺度）。見立て（PF）と時計（下の tp）に使う
     r.PF = r.A + LUCK.pf * r.lc + r.cdx - (r.bn || 0);
+    r.Ad = r.A;   // その日の強さ（A は終わりに映像の振れ幅で上書きする。名前のない馬をライバルにするときに使う。rivals.js の rvFromRunner）
     r.style = POS_NAMES[r.grp];
   });
   // 競走中止（故障・落馬など）。乱数は馬名とレースから引く（ほかの乱数の流れを変えないので、中止のないレースは今までと同じになる）。中止した馬は着順の後ろに回す
@@ -510,21 +544,27 @@ function runField(fd) {
   // 不利（騎手の制裁のつく斜行など）。乱数は中止と同じくレースから引く。被害を受けた馬の出来から引くので、着順を決める前に起こす
   const ci = courseInfo(rc.venue, sf, rc.dist, rc.lay), cn = clamp((ci.d && ci.d.cn) || (rc.lay === '直' ? 0 : rc.dist <= 1600 ? 2 : 4), 0, 4);
   const fouls = runFouls(rc, F.filter(r => !r.stop), cn);
+  // 直線の不利の前の着順（通過順はこちらへ寄せる。直線の不利は4コーナーの位置に出ず、発走・コーナー・向正面の不利は出る）
+  const preOf = r => r.perf + LUCK.k * (r.fuS || 0), pre = new Map(F.filter(r => !r.stop).sort((a, b) => preOf(b) - preOf(a)).map((r, i) => [r, i]));
   const runners = F.filter(r => !r.stop).sort((a, b) => b.perf - a.perf), stops = F.filter(r => r.stop);
   // そのレースのレーティングの元（PFr）: 見立て PF を、前の着順の馬の値（＋斤量の差。重い斤量で負けた馬はその分だけ上でもよい）までに抑える。
   // 実際のレースのレーティングは、勝ち馬を負かした馬より下にしない（斤量・牝馬の減量の分を除く）。PF は運を一部しか見ないので、抑えないと運よく勝った馬の値が負かした馬より低く出た
   runners.forEach((r, i) => { const p = runners[i - 1]; r.PFr = i === 0 ? r.PF : Math.min(r.PF, p.PFr + (p.wt - r.wt)); });
   // 時計: 基準 ＋ 距離とコースのずれ ＋ 勝ち馬の強さ ＋ 馬場・季節・洋芝・芝の傷み。着差はペースで広がり方が変わる。
   // 基準・ずれ・強さの効き・上がりのクラスの差は、2026年の JRA の勝ち時計に合わせてある。地方・海外は、場とコースのずれを2022〜2026年の実際の勝ち時計に合わせてある（js/data/times.js）
-  const km = rc.dist / 1000, T0 = 56.5 * Math.pow(km, 1.07) * (turf ? 1 : 1.03) + timeFit(sf, rc.dist, rc.venue, rc.lay) + ((TIME_FIT.cls[rc.cls] || {})[sf] || 0);
+  // 門別の地元の番組の 1800外 は、交流重賞で合わせた値（EXTRA_COURSE_TIME）の上に足すずれがある（js/data/monbetsu.js の MON_COURSE_ADD）
+  const km = rc.dist / 1000, T0 = 56.5 * Math.pow(km, 1.07) * (turf ? 1 : 1.03) + timeFit(sf, rc.dist, rc.venue, rc.lay) + ((TIME_FIT.cls[rc.cls] || {})[sf] || 0)
+    + (rc.mon ? MON_COURSE_ADD[`${rc.venue}${sf}${rc.dist}${rc.lay || ''}`] || 0 : 0);
   const adj = GOING_TIME[sf][going] + SEASON_TIME[mo - 1] + (turf && YOSHIBA.has(rc.venue) ? 0.3 : 0) + (turf ? Math.min(0.3, 0.03 * (rc.wear || 0)) : 0);
   // 時計は当日の要素を LUCK.k で割り戻した走り（tp。前の尺度で実際の勝ち時計に合わせてある）。運は見立てと同じく切った分（lc）の LUCK.tl 倍
   // （運が大きくなり、勝ち馬は運のよかった馬が多くなった。そのままでは勝ち時計が実際より 0.4 秒速く、新馬のダートは 1 秒速かった）。着差は着順の走りの差を LUCK.k で割った分
   const tp = r => r.A + r.wt + (r.perf - r.A - r.wt) / LUCK.k - r.eps + LUCK.tl * (r.lc ?? r.eps), w0 = runners[0], tp0 = tp(w0);
-  const tw = T0 + (80 - timePerf(tp0 - (w0.bn || 0))) * TIME_FIT.slope[sf] * km + adj * km + gauss() * 0.3;   // bn: PF と同じ
+  // 南関東の小さな場の地元のレースは、勝ち馬の力の差が時計に tk 倍で出る（支点 LOC_TK0 で今の式と同じ。js/data/local.js の LOC_TRACK）
+  const tk = rc.loc ? LOC_TRACK[rc.venue].tk || 1 : 1, pw = timePerf(tp0 - (w0.bn || 0));
+  const tw = T0 + (tk === 1 ? 80 - pw : (80 - pw) + (tk - 1) * (LOC_TK0 - pw)) * TIME_FIT.slope[sf] * km + adj * km + gauss() * 0.3;   // bn: PF と同じ
   const mp = turf ? 1 - 0.15 * x : 1 - 0.1 * Math.max(0, x);
   const upFit = TIME_FIT.up[sf], upAdj = upFit[0] + upFit[1] * (rc.str - 50) + (rc.extra ? extraUp(rc) : 0);
-  const [f3b, l3b] = f3l3Base(sf, rc.dist), l3 = l3b - 0.38 * dF3 + upAdj + gauss() * 0.3, spread = 1.4 - 0.4 * x;
+  const PS = PASS_FIT[sf] || PASS_FIT['芝'], [f3b, l3b] = f3l3Base(sf, rc.dist), l3 = l3b - 0.38 * dF3 + upAdj + gauss() * 0.3, spread = PS.spread - 0.4 * x;
   // 前半3F は、勝ち時計と上がり3F に合うように寄せる（あいだの200mごとのラップが芝11.0〜12.8秒・ダート11.6〜13.2秒に収まる範囲。1200mはちょうど残り）。
   // 勝ち時計を実際に合わせたぶんを、あいだのラップだけに押しつけないため
   let f3 = f3b + dF3;
@@ -536,20 +576,28 @@ function runField(fd) {
   });
   // タイム指数: 走破タイムから、コースと距離の基準・クラスのずれ・馬場・季節・洋芝・芝の傷みの分を引いて、能力点の尺度に直す（勝ち時計の式を逆にたどる。基準のタイムで80）
   const tiK = TIME_FIT.slope[sf] * km;
-  runners.forEach(r => { r.ti = Math.round(80 - (r.time - T0 - adj * km) / tiK); });
+  // 時計の傾きを tk 倍にした場（南関東の地元のレース）は、同じ式を逆にたどって能力点の尺度に戻す
+  runners.forEach(r => { const d = (r.time - T0 - adj * km) / tiK; r.ti = Math.round(tk === 1 ? 80 - d : (80 + (tk - 1) * LOC_TK0 - d) / tk); });
   // 中止した馬: 止まったところ stopAt（スタートからのm）。映像のために、大きく遅れて入線した形の時計を持たせる（表には出さない）
   stops.forEach((r, k) => {
     r.time = runners[runners.length - 1].time + 8 + 3 * k; r.margin = ''; r.fin = runners.length + k;
     r.stopAt = Math.max(100, Math.round(rc.dist * (0.15 + 0.8 * hashU(...stopKey, r.nm0 || r.nm, 'at')) / 100) * 100);
   });
-  // 通過順: 序盤の位置から着順へ、コーナーごとに少しずつ近づける
-  const pass = [];
-  for (let c = 0; c < cn; c++) {
-    const t = cn === 1 ? 0.45 : 0.1 + 0.55 * c / (cn - 1);
-    [...F].map(r => [r, (1 - t) * r.qi + t * r.fin + gauss() * 0.6]).sort((a, b) => a[1] - b[1]).forEach(([r], i) => { (r.pass ||= []).push(i + 1); });
+  // 通過順（最後の cn 個のコーナー。中止した馬も含めて 1〜N）: 序盤の位置 qi から直線の不利の前の着順へ、レースの進み f の PASS_FIT.p 乗だけ寄せ、
+  // 馬ごとの揺れ（走った km の平方根に比例して広がる酔歩）を足して並べる。終盤ほど大きく動き、勝ち馬が4コーナーで中団や後方にいることもある。
+  // 中止した馬は、止まったところ（stopAt）より後のコーナーでは最後方（中止した馬どうしは序盤の位置の順）。
+  // 乱数は前と同じくコーナーごとに馬1頭1回（出走表の順。中止した馬も引く）なので、ほかの乱数の流れは変わらない
+  const fc = cornerAt(rc, cn), n1 = Math.max(1, N - 1), walk = new Map();
+  F.forEach(r => { if (fc.length) r.pass = []; else delete r.pass; });
+  for (let c = 0, m0 = 0; c < fc.length; c++) {
+    const m = fc[c] * rc.dist, dk = Math.sqrt(Math.max(0, m - m0) / 1000), pull = fc[c] ** PS.p; m0 = m;
+    F.map(r => {
+      const w = (walk.get(r) || 0) + gauss() * dk, q = r.qi / n1; walk.set(r, w);
+      return [r, r.stop && m >= r.stopAt ? 10 + q : q + pull * ((pre.has(r) ? pre.get(r) : r.fin) / n1 - q) + PS.sig * w];
+    }).sort((a, b) => a[1] - b[1]).forEach(([r], i) => { r.pass.push(i + 1); });
   }
   F.forEach(r => {
-    const u4 = r.pass ? (r.pass[r.pass.length - 1] - 1) / Math.max(1, N - 1) : r.fin / Math.max(1, N - 1);
+    const u4 = r.pass ? (r.pass[r.pass.length - 1] - 1) / n1 : r.fin / n1;
     r.up = Math.max(30, r.time - tw + l3 - u4 * spread);
     r.passTxt = r.pass ? r.pass.join('-') : '';
     // 映像: 序盤の位置で前後の振れ幅、枠と位置で内外の進路
@@ -557,7 +605,7 @@ function runField(fd) {
     r.A = (24 - 45 * u) * (1 - 0.3 * x) + (rnd() * 6 - 3);
     r.lane = clamp(STYLE_LANE[r.style] + r.rel * 0.25 + rnd() * 0.1, 0, 1);
   });
-  return { rc, venue: rc.venue, going, weather, runners: [...runners, ...stops], fouls, pace: paceLabel(sf, dF3 - paceMean(rc, N)), f3, l3, x, y: S.year, m: S.month, wk: S.week };
+  return { rc, venue: rc.venue, going, weather, runners: [...runners, ...stops], fouls, pace: paceLabel(sf, dF3 - paceMean(rc, N)), f3, l3, x, spread, y: S.year, m: S.month, wk: S.week };
 }
 
 // 故障のしやすさ（1走あたり）。疲労が45を超えるほど上がり、体質（hl。両親から遺伝する）の倍率と、厩舎ごとの倍率（trFx の inj）を掛ける。
@@ -622,8 +670,11 @@ const FOUL_JK = [[10, 0.65], [40, 0.87], [110, 1], [Infinity, 0.7]];   // 騎手
 const FOUL_PICK = { move: 16, near: 1.2 };
 // 被害馬の失う出来（能力点）。場所ごとのワイブル分布 [尺度, 形]（形が1より小さいほど、多くは小さく、ときどき大きい）。最大15。
 // 発走直後は押されて位置を下げる分なので、ばらつきの小さい形にした。
-// 被害馬の勝ち・3着以内・下位3分の1が、同じ人気の馬の約0.3倍・0.6倍・1.3倍、着順が頭数の約8%下がるように合わせた（tools/test-people.js）
-const FOUL_LOSS = { 発走: [2.0, 1.5], 直線: [2.86, 0.7], ほか: [1.3, 0.7] };
+// 被害馬の勝ち・3着以内・下位3分の1が、同じ人気の馬の約0.3倍・0.6倍・1.3倍、着順が頭数の約8%下がるように合わせた（tools/test-people.js）。
+// 直線は 2026-12-06 に [2.86, 0.7] → [1.2, 0.4]: 通過順を直線の不利の前の着順から作るようにして、実際と同じ測り方（不利の前の4コーナーの位置をそろえる）になった。
+// 前の値は、4コーナーの位置に不利の結果が混じって効き目が小さく測れていたのに合わせてあり、重すぎた（勝ち0.08〜0.18倍・下位3分の1 1.5倍・着順の位置+0.13〜0.14）。
+// 直線の被害馬は、不利がなくても勝ちが0.29倍（寄るのは伸びている馬で、勝ち馬のことが多い）なので、多くは小さく、ときどき大きい形（0.4）にした
+const FOUL_LOSS = { 発走: [2.0, 1.5], 直線: [1.2, 0.4], ほか: [1.3, 0.7] };
 const FOUL_WHERE = { 発走: '発走直後に', 向正面: '向正面で', '3コーナー': '3コーナーで', '4コーナー': '4コーナーで', 直線: '最後の直線コースで' };
 const pickU = (ws, x) => { let s = ws.reduce((a, b) => a + b, 0) * x; for (let i = 0; i < ws.length; i++) if ((s -= ws[i]) < 0) return i; return ws.length - 1; };
 function runFouls(rc, F, cn) {
@@ -655,6 +706,7 @@ function runFouls(rc, F, cn) {
     for (const r of vic) {
       const [ls, lk] = FOUL_LOSS[zone] || FOUL_LOSS.ほか, L = Math.min(15, ls * (-Math.log(u(i, 'l', r.no))) ** (1 / lk));
       r.perf -= LUCK.k * L; r.fuL = (r.fuL || 0) + L; r.fuV = true;   // 当日の要素と同じく LUCK.k 倍（fuL は前の尺度の点）
+      if (zone === '直線') r.fuS = (r.fuS || 0) + L;                 // 直線の分（4コーナーの通過順には出さない）
     }
     // 制裁: 被害馬が多いほど、直線ほど重い（実際は戒告56%・過怠金42%・騎乗停止2%。3頭以上は過怠金53%・騎乗停止6%）
     const x = u(i, 'pen'), many = vic.length >= 3, pStop = (many ? 0.06 : 0.015) * (zone === '直線' ? 1.6 : 0.6);
@@ -708,8 +760,9 @@ function narOutPrize(rc, pos) {
 }
 // 着順の賞金（取り分を引く前）。JRAは 100・40・25・15・10%、地方は開催場の方式、海外は開催ごとの配分
 function placeGross(rc, pos) {
+  if (rc.loc) return locGross(rc, pos);   // 南関東の地元のレース（local.js）
   if (!rc.extra) return Math.round(rc.prize * ([1, 0.4, 0.25, 0.15, 0.1][pos - 1] || 0));
-  if (rc.nar) return Math.round(pos <= 5 ? rc.prize * NAR_SPLIT[NAR_TRACK[rc.venue] || 170][pos - 1] : narOutPrize(rc, pos));
+  if (rc.nar) return Math.round(pos <= 5 ? rc.prize * NAR_SPLIT[NAR_TRACK[rc.venue] || 170][pos - 1] : rc.trip ? 0 : narOutPrize(rc, pos));   // 地方の全国交流の重賞（遠征。expedition.js）は着外の賞金なし
   if (OVS_CASH[rc.nm]) return Math.round((OVS_CASH[rc.nm][pos - 1] || 0) * FX.AUD / 10000);
   return Math.round(ovsTotal(rc) * (OVS_SPLIT[ovsKind(rc)][pos - 1] || 0) / 100);
 }
@@ -737,8 +790,10 @@ const isGeneralRace = rc => /^\d歳(以上)?(新馬|未勝利|\d勝クラス)$/.
 // stop: 競走中止。特別出走手当は全出走馬に出て、競走中の故障ならタイム差の減額もない。着順で出るもの（奨励金・奨励賞・生産者賞）は出ない
 function ownerExtras(h, rc, pos, gap, stop = false) {
   // 地方は出走手当（満額）。海外はJRAのG1馬が凱旋門賞に出たときの海外遠征協力金
-  if (rc.nar && rc.extra) return narStart(rc);
-  if (rc.abroad) return rc.nm === '凱旋門賞' && h.r.g1 >= 1 && !stop ? JRA_ARC_SUPPORT : 0;
+  // 南関東の所属の馬は、地元のレースは出走奨励金と手当（local.js）、交流重賞は出走手当にダートグレードの付加（在厩の場の額）
+  if (rc.loc) return locExtras(h, rc, pos, stop);
+  if (rc.nar && rc.extra) return h.loc ? locDgPay(h, rc) : narStart(rc);
+  if (rc.abroad) return rc.nm === '凱旋門賞' && h.r.g1 >= 1 && !h.loc && !stop ? JRA_ARC_SUPPORT : 0;   // 協力金は JRA の馬だけ（地方の馬の遠征は expedition.js）
   const a = ageOf(h), mo = mdMonth(rc.md), turfLong = rc.sf === '芝' && rc.dist >= 1800, older = rc.age === '3+' || rc.age === '4+';
   // 1着との差が大きすぎる（大差負け）か。オープンは対象外
   const lim = (rc.dist <= 1400 ? 3 : rc.dist < 2000 ? 4 : 5) + (rc.sf === 'ダ' ? 1 : 0) + (rc.cls === 'shinba' && rc.age === '2' ? 1 : 0);
@@ -786,13 +841,14 @@ const tiJudge = (ti, std) => ti == null || std == null ? '' : TI_JUDGE.find(([d]
 // 10〜13: 走破タイム・上がり3F・コース・着差、14〜17: 騎手・馬体重・増減・不利（中止はタイム・上がり・着差なし）、
 // 18: レース後のコメント（自分の馬だけ。comments.js）、19: 競馬場、20・21: タイム指数とそのクラスの勝ち馬の水準（中止は指数なし）、
 // 22: そのレースのレーティング（ポンド。オープン・重賞の4着まで、GⅠは全着順。rating.js）。18〜22 のない古い行もそのまま読める
-const histRow = (rc, pos, rn, res) => [S.year, S.month, rc.nm, rc.g ? gradeText(rc) : '', pos ?? '中止', res.runners.length, rn.pop, rn.w, rn.no, GOING[res.going], pos ? Math.round(rn.time * 10) / 10 : null, pos && rn.up ? Math.round(rn.up * 10) / 10 : null, `${rc.sf}${rc.dist}`, pos === 1 || !pos ? '' : rn.margin,
+const histRow = (rc, pos, rn, res) => [S.year, S.month, rc.nm, rc.g ? gradeText(rc) : rc.sg || '', pos ?? '中止', res.runners.length, rn.pop, rn.w, rn.no, GOING[res.going], pos ? Math.round(rn.time * 10) / 10 : null, pos && rn.up ? Math.round(rn.up * 10) / 10 : null, `${rc.sf}${rc.dist}`, pos === 1 || !pos ? '' : rn.margin,
   jkLabel(rn), rn.bw, rn.bwd, rn.fuV ? '不利' : '', null, rc.venue, pos && rn.ti != null ? rn.ti : null, tiStd(rc), raceRating(rc, rn, pos)];
-// 自分の馬の戦績の数（引退までの全部。ふつうは40戦もしない）
-const HIST_OWN = 100;
+// 自分の馬の戦績の数（引退までの全部。JRA の馬はふつう40戦もしないが、地方の馬は年に10〜12戦を10歳まで走れるので、その分も入る数に）
+const HIST_OWN = 200;
 
 function applyResult(res, rep) {
   const rc = res.rc, y = ys(); let tot = 0;
+  rvPromote(res);   // 名前のある馬の水準のレースを勝った・重賞で2着の名前のない馬は、ライバルになる（rivals.js。このレースから戦績・リーディング・重賞の記録に入る）
   ldRace(res);   // 騎手・調教師・馬主・生産者のリーディング（全出走馬）
   foulNotes(res, rep);
   res.runners.forEach((rn, i) => {
@@ -814,13 +870,17 @@ function applyResult(res, rep) {
     const prize = pos ? placeGross(rc, pos) : 0;
     rn.prize = prize; rn.take = Math.round(prize * ownerRate(rc, pos));   // 成績とリーディングは本賞金、所持金には取り分
     if (prize) { h.r.e += prize; y.e += prize; S.money += rn.take; tot += rn.take; }
-    leadAdd(h, rc, pos, prize);   // 父の種牡馬リーディング
+    const narRun = rc.loc || rc.trip;   // 地方の競走（地元のレースと、番組にない地方全国交流の重賞 rc.trip。遠征 expedition.js）
+    if (!narRun) leadAdd(h, rc, pos, prize);   // 父の種牡馬リーディング（地方の地元のレースと番組にない全国交流の重賞は入れない）
     h.xp = (h.xp || 0) + xpGain(rc);   // 経験（走るほど少し強くなる。遺伝しない）
     // 収得賞金（クラス分け・別定・出走馬の決め方に使う）と、前走・優先出走権の記録
-    const gain = pos ? skGain(rc, pos, h) : 0; h.r.sk = (h.r.sk || 0) + gain;
+    // 地方の地元のレースは、JRA の数え方（1着と、2着本賞金100万以上の2着だけ）で足す。認定馬の印も（locjra.js）。
+    // 番組にない地方全国交流の重賞（rc.trip。遠征 expedition.js）も地方の競走の数え方
+    const gain = pos ? (narRun ? narSkGain(rc, pos) : skGain(rc, pos, h)) : 0; h.r.sk = (h.r.sk || 0) + gain;
+    if (narRun) locJraRun(h, rc, pos, rep);
     for (const r of noteRun(h, rc, pos ?? STOP_POS, { gain, wasMaiden })) rep.notes.push(`${esc(h.nm)}が${esc(r.to)}の優先出走権を獲得（${esc(r.from)}${r.pos}着）`);
     if (pos) h.hr = Math.round((0.6 * rn.PF + 0.4 * (h.hr ?? rn.PF)) * 10) / 10;   // ハンデキャッパーの見立て（中止は見ない）
-    rtNote(h, rc, rn, pos);   // レーティング（rating.js。オープン・重賞の4着まで、GⅠは全着順）
+    if (!narRun) rtNote(h, rc, rn, pos);   // レーティング（rating.js。オープン・重賞の4着まで、GⅠは全着順）
     if (res.going >= 1) { h.mudN = (h.mudN || 0) + 1; if (h.mudN >= 2) h.mudSeen = true; }   // 道悪を2回走ると適性が見える
     caCount(h, rc);   // コース適性は、向きの両側（左回りと右回りなど）を2回ずつ走ると見える
     h.bwL = rn.bw; h.bwV = rn.bwV;   // 馬体重（次の増減のもと）

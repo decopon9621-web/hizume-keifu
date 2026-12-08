@@ -23,7 +23,7 @@ function rotWeek(h, now, k) {
   return { k, w: now + k, wk, a: ageOf(h) + Math.floor(s / WEEKS.length), m: WEEKS[wk].m };
 }
 // その週に出られる状態か（年齢・2歳の6月・故障の療養）。8歳の年明けには引退している
-const rotAble = (h, W) => W.a >= 2 && W.a < 8 && !(W.a === 2 && W.m < 6) && !(h.injW && h.injW > W.w);
+const rotAble = (h, W) => W.a >= 2 && W.a < 8 && !(W.a === 2 && W.m < 6) && !(h.injW && h.injW > W.w) && !jraWaiting(h, W.w);   // 地方から移籍して待つ間（locjra.js）
 // 先の週の勝ち負けの見込み: その週の年齢と月の成長で、斤量と気性の分を入れる（馬場・天気と、ライバルの申込はまだ分からない）。
 // 今の見立ての調子は、先の週ほど薄れる（1週ごとに COND.a）。相手の水準は、その場の馬の上位か、重賞なら出られるライバルの上位の何頭かが来ると見たときの強さ（rivalBar）の、高いほう。
 // 今週の見込み（evOf）と同じく、牝馬の当日の力（sexAdj。いまの年齢で）と海外の遠征の不利（ovsAway。自分の馬だけが使う。海外の大レースは rivalBar が0）も入れる
@@ -88,7 +88,7 @@ function rotCands(h, W, prev, mg) {
 // 今週は、申込予定のライバルと自分のほかの登録馬も申込馬に入れる（先の週はまだ分からないので、混み具合の見込みだけ）。
 // ライバルには週送り（season.js の weekGroups）と同じく当日の力 A を付ける（entryDraw がフィラーを残りの強さに弱める分）
 const weekKnown = (h, p, w) => {
-  if (w !== absWeek()) return [];
+  if (w !== absWeek()) return null;   // 先の週の名前のある申込馬は分からない（entryChance。2勝・3勝クラスは申込の多さから混み具合を見る）
   return [...byStatus('train').filter(x => x.id !== h.id && S.entries[x.id] === p.id).map(x => entryCandidate(x, p, w)), ...rvKnown(p, w)];
 };
 // 申込予定のライバルの申込馬の形（まとめて計る間は、レースごとに1回だけ作る。ability.js の calcBatch）
@@ -260,14 +260,14 @@ function rotRefresh(h) {
 }
 // 今週のレース（か休み）を決める
 function rotEnter(h, v) {
-  if (cardNow()) return false;
+  if (cardNow() || h.loc) return false;   // 南関東の所属は JRA のレースに登録しない（local.js）
   rotOf(h).pins[absWeek()] = v; S.entries[h.id] = v;
   return true;
 }
 // レース p（番組の週。過ぎた週なら来年）に登録する。もう登録していれば外す。返り値は登録したか
 function rotToggle(h, p) {
   const year = p.wk < S.week ? S.year + 1 : S.year, w = raceAbsWeek(p, year), rot = rotOf(h), now = w === absWeek();
-  if (now && cardNow()) return null;
+  if ((now && cardNow()) || h.loc) return null;
   // 今週は登録のとおり（調教師が入れたものも）。外すとその週は休み。先の週は、外すと調教師に任せる
   const on = now ? S.entries[h.id] !== p.id : rot.pins[w] !== p.id;
   if (on) rot.pins[w] = p.id; else if (now) rot.pins[w] = 'rest'; else delete rot.pins[w];
@@ -289,7 +289,7 @@ function rotAll() {
   if (cardNow()) return 0;
   let n = 0;
   for (const h of byStatus('train')) {
-    if (rotLocked(h)) continue;
+    if (rotLocked(h) || h.loc) continue;
     rotOf(h).pins = {}; delete S.entries[h.id]; n++;
   }
   ensureEntries();
@@ -297,7 +297,7 @@ function rotAll() {
 }
 // 週が替わったとき: 過ぎた登録と、もう出られない登録（勝ってクラスが上がった・年齢）を消し、消したものをレポートに書く
 function rotTidy(h, notes) {
-  const rot = h.rot; if (!rot || !rot.pins) return;
+  const rot = h.rot; if (!rot || !rot.pins || h.loc) return;
   const now = absWeek();
   for (const w in rot.pins) {
     const id = rot.pins[w];

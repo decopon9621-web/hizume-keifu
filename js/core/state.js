@@ -22,6 +22,9 @@ const mine = () => S ? Object.values(S.horses) : [];
 
 const byStatus = st => mine().filter(h => h.st === st);
 
+// 地方の始め方（title.js の startNew。S.mode 'nar'・地元 S.home・出発点 S.kind）。中央のゲームには欄がない
+const narMode = () => !!(S && S.mode === 'nar');
+
 const ym = () => S.year * 12 + S.month;
 
 // 通しの週番号（年をまたいでも1週ずつ増える）

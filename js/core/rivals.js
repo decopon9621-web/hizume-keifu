@@ -1,4 +1,4 @@
-// 常駐ライバル: 名前のある架空の競走馬（1世代500頭）。自分の馬と同じ規則でレースを選んで走り、年を取って引退する。
+// 常駐ライバル: 名前のある架空の競走馬（1世代1000頭）。自分の馬と同じ規則でレースを選んで走り、年を取って引退する。
 // 最初の世界は2026年の実際の馬を型にした RIVAL_SEED（js/data/rivals.js）、その後の世代は毎年1月に遺伝の式で作る。
 // 設計は docs/design/rivals.md・rivals-data.md。ライバルは S.rv に持ち、セーブは別の文書に分ける（save.js）
 'use strict';
@@ -6,16 +6,17 @@
 // runP・runG1: 走れる状態で実際に申し込む割合（G1は見送りにくい）。hist: 残す戦績の数（詳細シートで全部を見せる。ふつうの馬は引退までに40戦もしない）。
 // studs: 世界に残す種牡馬の上限（獲得賞金の多い順）。mares: 繁殖牝馬の群れの上限（herd.js。群れに残す値打ちの順）。hall: 殿堂に残す数（新しい順）。near: 惜しかった馬（G1 を勝たずに G1 の2着・3着が nearMin 回以上）に残す数（新しい順。rvRetire）。
 // 保存は縮めて分けて書くので（save.js）、上限は大きさのためでなく、何十年遊んでも際限なく増えないためのもの
-// perCrop: 1世代の頭数。上位100頭は2026年の実際の馬の型、その下（オープン級〜2勝クラス級）は遺伝の式から作る。2027年からの世代は群れの牝馬の仔（herd.js）。gel: 牡馬のうちせん馬の割合
+// perCrop: 1世代の頭数。上位100頭は2026年の実際の馬の型、その下（オープン級〜1勝クラス級）は遺伝の式から作る。2026年12月に500頭から1000頭に（牡馬は世代の約750位・牝馬は約1,500位まで。RV_SEX）。2027年からの世代は群れの牝馬の仔（herd.js）。gel: 牡馬のうちせん馬の割合
 // g1Max: JRA の G1 に申し込むライバルの上限（当日の見込みの強い順。rvChooseAll）。相手のそろった G1 は、勝ち目の薄い陣営が回避する。
 //   実際の G1 は上位10頭ほどが勝ち負けで（5〜9番人気の勝ちは約2割）、10番人気より下はほとんど勝たない（約3%。2017〜2024年の192レースで6勝）。
 //   上限がないと古馬の G1 にライバルが12頭ほど申し込み、いちばん強い馬より8〜10点弱い馬が10番人気より下に並んで、10番人気以下が約7%勝った。
 //   あふれた馬は次の候補（同じ週の G2・G3 など）へ回る。出走馬の残りは名前のない馬（races.js の fillZ。上が詰まり下が長い）
-const RV = { perCrop: 500, runP: 0.8, runG1: 0.92, hist: 60, retireAge: 8, studs: 100, mares: 700, hall: 500, near: 300, nearMin: 2, gel: 0.08, g1Max: 10 };
+const RV = { perCrop: 1000, runP: 0.8, runG1: 0.92, hist: 60, retireAge: 8, studs: 200, mares: 700, hall: 500, near: 300, nearMin: 2, gel: 0.08, g1Max: 10 };
 // 新しい世代の強さ: 世代の中の順位 → 成長100%の素質。2026年の実際の世代の上位（RIVAL_CROPS の古馬）から、経験の上積みの分を引いた値。
-// 200位からは2023年生（2026年に3歳・4,543頭）の順位の値と分位点から（tools/rivals/fit.txt。500位はおよそ2勝クラスの水準。600位からは牝馬の下の方の順位に使う）。
+// 200位からは2023年生（2026年に3歳・4,543頭）の順位の値と分位点から（tools/rivals/fit.txt。500位はおよそ2勝クラスの水準。800位から下は牝馬の下の方の順位に使う）。
+// 1000位からは分位点（90% 65.6・75% 57.7。75% は1,136位）を正規分布（SD 約13）でつなぎ、800位の値に続くように少し下げた（1,500位はおよそ1勝クラスの下の方）。
 // 値は牝馬の減量を込みにした当日の強さ（実際の当てはめと同じ物差し。牝馬の素質はその分高い。下の RV_SEX）
-const RV_TARGET = [[1, 94], [10, 86], [50, 78.5], [100, 75], [200, 71.3], [300, 68.5], [400, 66.8], [500, 64.5], [600, 62.9], [700, 61.6], [800, 60.4]];
+const RV_TARGET = [[1, 94], [10, 86], [50, 78.5], [100, 75], [200, 71.3], [300, 68.5], [400, 66.8], [500, 64.5], [600, 62.9], [700, 61.6], [800, 60.4], [1000, 58.6], [1200, 56.9], [1500, 54.4]];
 // 牡馬と牝馬は、それぞれの中の順位で強さを合わせる: 牡馬の j 番目は、牡牝合わせた順位 1 ＋ c ×（j − 1）、牝馬の j 番目は c ÷（c − 1）× j ＋ f0 の強さ（牝馬は当日の強さ。
 // 素質は牡馬より弱く走る分 sexTyp を足す。ability.js の sexAdj）。実際の2026年の世代（tools/rivals/fit.pl の当てはめ。2022・2023年生）では、牡牝合わせた上位の約3分の2が牡馬で、
 // 牡馬の j 番目は合わせた順位の約1.5j、牝馬の j 番目は約2.9j（たとえば2023年生の100番目の牡馬 72.6・牝馬 68.6）。前は牡牝をまとめて並べ、上位の半分が牝馬だった。
@@ -24,7 +25,7 @@ const RV_TARGET = [[1, 94], [10, 86], [50, 78.5], [100, 75], [200, 71.3], [300, 
 const RV_SEX = { c: 1.5, f0: 1 };
 // 世代の年齢ごとの頭数の割合（強い馬は残りやすい。6歳・7歳は引退した分を減らす）。最初の世界で足すときと、毎年の引退（rvNewYear）で使う。
 // 2026年に走った馬は5歳1,115頭・6歳568頭・7歳270頭（tools/rivals/fit.txt）
-const RV_KEEP = { 6: 0.7, 7: 0.4 };
+const RV_KEEP = { 3: 1, 4: 1, 5: 1, 6: 0.7, 7: 0.4 };   // 3〜5歳も1世代の頭数まで（名前のない馬がライバルになった分、弱い馬から引退する。rvPromote）
 // そのうち牝馬は RV_KEEP_F の割合まで（実際は牝馬の多くが5歳までに繁殖に上がる。2026年に走った馬の上位100頭の牝馬は 5歳36%・6歳18%・7歳14%。tools/rivals/fit.pl の当てはめ）
 const RV_KEEP_F = { 6: 0.2, 7: 0.15 };
 
@@ -90,6 +91,10 @@ function rvLineIds(roots) {
   return out;
 }
 
+// 戦績（hist）のない馬の、作った成績の収得賞金 sk のうちの芝の分（春の3歳GⅠの並べ方。entry.js の skTurfOf）: 芝の馬（t ≥ −0.15）は、
+// 新馬・未勝利の1勝（400万）を引いた分。型と足した馬は戦績を持たないので、前は 0 から始まり、名前のない馬（約1,000万から）の下にいつも並んで除外された
+const seedSkT = (t, sk) => t >= -0.15 ? Math.max(0, (sk || 0) - 400) : 0;
+
 // 型から1頭を作る（性 G はせん馬: 牡として走り、種牡馬にはならない）。母系は rvInit で付ける
 function rvFromSeed(t, now) {
   const id = 'r' + (S.rv.nid++), gw = [];
@@ -98,9 +103,108 @@ function rvFromSeed(t, now) {
   return {
     id, nm: t.nm, sx: t.sx === 'G' ? 'M' : t.sx, gel: t.sx === 'G' ? 1 : undefined, by: t.by, gy: t.by, si: t.si, da: null,
     g: [...t.g], d: t.d, t: t.t, gr: t.gr, tm: t.tm, hl: t.hl, mud: +(gauss() * 0.35).toFixed(2), ca: CA_KIND.map(() => +(gauss() * 0.35).toFixed(2)), plan: t.sty, xp: t.xp,
-    st: 'train', fat: 0, r: { ...emptyRec(), ...t.r }, hist: [], gwH: gw, coat: coatOf(H(t.si) || {}, {}),
+    st: 'train', fat: 0, r: { ...emptyRec(), ...t.r }, skT: seedSkT(t.t, t.r.sk), hist: [], gwH: gw, coat: coatOf(H(t.si) || {}, {}),
     block: rnd() < 0.5 ? '美浦' : '栗東',
   };
+}
+
+// ---- 名前のない馬がライバルになる（ユーザー「名前のない馬も勝ったり2着等になれば名前のある馬になるのかと思ってた」） ----
+// 名前のある馬の水準のレース（entry.js の namedLevel: JRA の2勝・3勝クラスとオープン）を勝った名前のない馬と、重賞で2着の名前のない馬は、
+// そのレースでの名前・性・年齢・馬主・所属のまま、名前のあるライバルになって走り続ける（applyResult の初め。このレースから戦績に入る）。
+// 強さはそのレースで走った当日の強さ（A）が出るように6能力を合わせ、適距離と芝ダートはそのレースの近く。父母は世代の名前のない馬と同じ形
+// （その年に供用されていた種牡馬と名前のない母）。それまでの戦績は強さと年齢から作り（rvSynthRec）、そのクラスに出られる勝ち数にそろえる
+const PROMOTE_MIN_W = { c2: 2, c3: 3, op: 4 };   // そのクラスのレースに出ていた馬の、それまでの勝ち数の下限（2・3歳のオープンは1）
+const promoteOK = (rc, pos) => namedLevel(rc) && !rc.loc && !rc.trip && (pos === 1 || (pos === 2 && isGraded(rc)));
+function rvPromote(res) {
+  if (!S || !S.rv || !S.rv.list) return 0;
+  let n = 0;
+  res.runners.forEach((rn, i) => {
+    if (rn.rid || rn.hid || rn.mine || rn.local || rn.stop || !rn.nm || !promoteOK(res.rc, i + 1)) return;
+    const h = rvFromRunner(rn, res.rc); rn.rid = h.id; rn.promo = 1; n++;   // promo: このレースでライバルになった（テストで名前のない馬の勝ちとして数える）
+    for (const f of res.fouls || []) if (f.no === rn.no) f.nm = rn.nm;   // 名前を付け直したとき、不利の記録（foulText・foulNotes）も新しい名前に
+  });
+  return n;
+}
+// 名前の一覧（rvNames。約4ms）は週ごと、生年ごとの父の候補（sirePool。約6ms）は年ごとに覚える（1週に数頭なので、毎回作ると週送りが約30ms重くなった）
+let PROMO_MEMO = null;
+const promoMemo = () => { const w = absWeek(); if (!PROMO_MEMO || PROMO_MEMO.S !== S || PROMO_MEMO.y !== S.year) PROMO_MEMO = { S, y: S.year, w: null, used: null, pools: {} }; if (PROMO_MEMO.w !== w) { PROMO_MEMO.w = w; PROMO_MEMO.used = rvNames(); } return PROMO_MEMO; };
+function rvFromRunner(rn, rc) {
+  const age = clamp(rn.age || 4, 2, RV.retireAge - 1), by = S.year - age, id = 'r' + (S.rv.nid++), M = promoMemo(), used = M.used;
+  // 名前のない馬の名前はそのレースの中でしか重ならないようにしていないので、名前のある馬（自分の馬・控えも）と同じなら馬主の冠名で付け直す（結果の行の名前も）
+  if (used.has(rn.nm)) rn.nm = npcName(used, owWorld().byId.get(rn.owId) || null); else used.add(rn.nm);
+  const { s, rec, gn } = unnamedFoal(by, 0, id, used, null, M.pools[by] ||= sirePool(by)), body = unnamedBody(s, gn);
+  offAdd(s.id, 'n');   // 自家の種牡馬の仔になったら、通算の産駒の数にも入れる（勝ち・賞金は rvRecord から）
+  const turf = rc.sf === '芝', t = +clamp((turf ? 0.55 : -0.55) + gauss() * 0.2, turf ? -0.1 : -1, turf ? 1 : 0.1).toFixed(2);
+  const h = {
+    id, nm: rn.nm, sx: rn.sx === 'F' ? 'F' : 'M', gel: rn.sx !== 'F' && age >= 3 && rnd() < RV.gel ? 1 : undefined, by, gy: by, si: s.id, da: rec.id, dam: rec,
+    ...body, d: r100(clamp(rc.dist + gauss() * 150, 1000, 3600)), t, xp: 0, st: 'train', fat: 0, r: emptyRec(), hist: [], gwH: [], coat: coatOf(s, {}),
+    block: rn.blk === '栗東' ? '栗東' : '美浦', ow: rn.owId || ownerPick((rn.Ad - 70) / 8).id, tr: rn.tr || undefined,   // 調教師もそのレースのまま
+  };
+  // その日の強さ（rn.Ad）が、このレースで出るように（成長・経験・適性・牝馬の差を込みにした effRating）。戦績を作ると経験が変わるので、作ったあとにもう一度
+  const fit = () => { for (let k = 0; k < 3; k++) { const d = (rn.Ad - effRating(h, rc)) / curMul(h); h.g = h.g.map(v => abAdd(v, d)); } };
+  fit();
+  const minW = rc.cls === 'op' && (rc.age === '2' || rc.age === '3') ? 1 : PROMOTE_MIN_W[rc.cls] || 0;
+  if (age >= 3) rvSynthRec(h); else { h.r = { ...emptyRec(), n: 1 + Math.floor(rnd() * 2), w: 1, e: 560, sk: 400 }; h.xp = h.r.n; h.skT = 0; }
+  // そのクラスに出られる勝ち数に（収得賞金は未勝利・1勝・2勝・3勝クラスの勝ちの加算、本賞金も同じ形で）。2勝・3勝クラスはちょうど（多いと上のクラスの馬になる）
+  const exact = rc.cls === 'c2' || rc.cls === 'c3';
+  if (h.r.w < minW || (exact && h.r.w > minW)) {
+    const w = minW, add = w - h.r.w;
+    h.r = { ...h.r, n: h.r.n + add, w, sk: [400, 500, 600, 900].slice(0, Math.min(w, 4)).reduce((a, v) => a + v, 0) + Math.max(0, w - 4) * 1200, e: Math.max(0, h.r.e + add * 1000) };
+    h.xp = h.r.n; h.skT = seedSkT(h.t, h.r.sk);
+  }
+  fit();
+  h.bv = rvBv(h);
+  S.rv.list[id] = h;
+  return h;
+}
+
+// ---- 前の版の世界を直す（1回だけ。save.js の restoreRivals。S.rv.yd） ----
+// 2歳の世代の型は、2歳戦の距離から3歳の距離に直した（tools/rivals/youngd.pl。js/data/rivals.js）。前の版で作った世界のその世代の馬も、
+// 同じ形の表で適距離と6能力を直す（世界ごとに6能力をずらしてあることがあるので、型の値で置き換えずに、その馬の値を動かす）
+const YD_DA = [1200, 1600, 2000, 2400, 3000];
+const YD_OFF = [[9, 5, 0, -3, -6], [-14, -6, 0, 5, 11], [4, 0, -2, -2, -3], [1, 4, 3, 0, -3], [-2, -2, 0, 2, 5], [0, 0, 0, 0, 0]];
+const YD_VT = { 逃げ: 8, 先行: 2, 差し: -4, 追込: -10 };
+// 適距離 d の6能力の形（build.pl・youngd.pl の shapeOf）。ダート寄り（t < −0.15）はパワーを足す
+function ydShape(d, t) {
+  const x = clamp(d, 1200, 3000); let i = 0; while (i < 3 && x > YD_DA[i + 1]) i++;
+  const f = (x - YD_DA[i]) / (YD_DA[i + 1] - YD_DA[i]), o = YD_OFF.map(r => r[i] + (r[i + 1] - r[i]) * f);
+  if (t < -0.15) { o[2] += 8; o[3] -= 6; o[0] -= 1; o[4] += 1; }
+  return o;
+}
+const ydStyle = (g, tm) => { const v = (g[0] - g[3]) + (tm - 50) * 0.12 + (g[1] - 75) * 0.05; return v > 5 ? '逃げ' : v > -1 ? '先行' : v > -7 ? '差し' : '追込'; };
+// 6能力 g0 を適距離 d0 の形から d1 の形へ動かし、脚質 sty（気性 tm）と、もとの距離での強さを新しい距離で保つ（youngd.pl の reshape と同じ）
+function ydReshape(g0, d0, d1, t, sty, tm) {
+  const sf = t >= -0.15 ? '芝' : 'ダ', target = baseRating({ g: g0 }, sf, d0), a = ydShape(d0, t), b = ydShape(d1, t);
+  let g = g0.map((v, i) => v + b[i] - a[i]);
+  for (let k = 0; k < 12; k++) {
+    const m = (g[0] + g[3]) / 2, dl = YD_VT[sty] - (tm - 50) * 0.12 - (g[1] - 75) * 0.05;
+    g[0] = m + dl / 2; g[3] = m - dl / 2;
+    const sh = target - baseRating({ g }, sf, d1); g = g.map(v => clamp(v + sh, 25, 99));
+  }
+  g = g.map(v => Math.floor(v + 0.5));
+  for (let k = 0; k < 6; k++) { const s = ydStyle(g, tm); if (s === sty) break; const up = YD_VT[s] < YD_VT[sty] ? 1 : -1; g[0] = clamp(g[0] + up, 25, 99); g[3] = clamp(g[3] - up, 25, 99); }
+  return g;
+}
+// 前の版の世界（1回だけ。S.rv.yd）: いちばん若い世代の型の馬（実名で型を引く。引退した馬も）の適距離と6能力を直し、3歳までの現役の芝の収得賞金に
+// 作った成績の分（seedSkT）を足す。ゲームの中で得た分は noteRun の記録（芝の分 h.skT・加算 h.skLog）を使う（histGains は、同じ月の同じ名前の
+// 芝とダートの条件戦と、走った年の年齢を取り違えるので、記録のない馬だけ）。直した頭数
+function rvYoungFix() {
+  if (S.rv.yd) return 0;
+  const yb = Math.max(...RIVAL_SEED.map(t => t.by)), seed = new Map(RIVAL_SEED.filter(t => t.by === yb).map(t => [realNameOf(t.nm), t]));
+  let n = 0;
+  for (const h of rvAll()) {
+    if (h.rg) continue;
+    const t = h.rn && (h.rby ?? h.by) === yb ? seed.get(h.rn) : null;
+    if (t && h.d < t.d) { h.g = ydReshape(h.g, h.d, t.d, h.t, h.plan || t.sty, h.tm); h.d = t.d; n++; }   // 引退した馬は脚質（plan）を消してあるので型の脚質
+    if (S.year - h.by > 3 || h.st !== 'train') continue;
+    const gs = h.skT == null || !h.skLog ? histGains(h) : null;
+    const inGame = h.skLog ? h.skLog.reduce((a, x) => a + x[1], 0) : gs.reduce((a, x) => a + x.gain, 0);
+    const turf = h.skT ?? gs.filter(x => x.q.sf === '芝' && (x.q.cls === 'op' || x.q.cls === 'c1')).reduce((a, x) => a + x.gain, 0);
+    const add = seedSkT(h.t, (h.r.sk || 0) - inGame);
+    if (add > 0) { h.skT = turf + add; n++; }
+  }
+  S.rv.yd = 1;
+  return n;
 }
 
 // 生年 by の仔（前の年 by − 1 の種付け）の父の候補と重み。その年に供用されていた種牡馬:
@@ -230,7 +334,7 @@ function rvTargetAt(rank) {
   return r2 === r1_ ? v2 : v1 + (v2 - v1) * (rank - r1_) / (r2 - r1_);
 }
 // 2歳のデビューの準備ができる週（絶対週）。新馬戦の枠（2歳の6月〜12月と3歳の1〜3月）の多さに比べて引く（実際も新馬戦の数がデビューの数）。
-// 1世代500頭がみな6月にデビューしようとしないように
+// 1世代1000頭がみな6月にデビューしようとしないように
 function rvDebutWeek(by) {
   const W = WEEKS.length, slots = PROGRAM.filter(p => p.cls === 'shinba' && !p.extra).map(p => [(by + (p.age === '3' ? 3 : 2)) * W + p.wk, p.heads || 14]);
   return slots.length ? slots[pickU(slots.map(s => s[1]), rnd())][0] : (by + 2) * W;
@@ -245,7 +349,7 @@ function rvSynthRec(h) {
   const n = a <= 3 ? (w ? w + Math.floor(rnd() * 3) : rnd() < 0.4 ? 0 : 1 + Math.floor(rnd() * 3)) : Math.max(w, Math.round(3 + 7 * (a - 3) + gauss() * 2));
   const p2 = Math.round((n - w) * 0.16), p3 = Math.round((n - w) * 0.14);
   const sk = [400, 500, 600, 900].slice(0, w).reduce((s, v) => s + v, 0), e = [560, 780, 1060, 1580].slice(0, w).reduce((s, v) => s + v, 0) + p2 * 250 + p3 * 160;
-  h.r = { ...emptyRec(), n, w, p2, p3, e, sk }; h.xp = n;
+  h.r = { ...emptyRec(), n, w, p2, p3, e, sk }; h.xp = n; h.skT = seedSkT(h.t, sk);
 }
 // 世代ごとの頭数を perCrop まで足す（ゲームの初めの型の世代と、前の版の100頭のセーブ）。6歳・7歳は引退した分を減らす（RV_KEEP）
 function rvTopUp() {
@@ -268,7 +372,7 @@ const rvNidFloor = () => 1 + Math.max(0, ...[...Object.keys(S.horses || {}), ...
 // ゲームを始めるとき: 2026年の型から5世代（2026年の秋に2〜6歳。7歳の世代は年明けに引退する年齢なので作らない）を作る（ゲームは2026年10月第4週に始まる。sales.js の GAME_START）
 // 2027年より後から始めるとき（古いセーブ・テスト）は、型の年齢が合うように生年をずらし、その年の2歳の世代を作る
 function rvInit() {
-  S.rv = { nid: rvNidFloor(), list: {}, hall: [], near: [], key: Math.random().toString(36).slice(2, 10), pend: [], hr: [], sx: 1 };   // sx: 世代を牡牝それぞれの順位で作った世界（rvResex）
+  S.rv = { nid: rvNidFloor(), list: {}, hall: [], near: [], key: Math.random().toString(36).slice(2, 10), pend: [], hr: [], sx: 1, yd: 1 };   // sx: 世代を牡牝それぞれの順位で作った世界（rvResex）、yd: 2歳の世代の型を3歳の距離に直した世界（rvYoungFix）
   // 型は2026年の世界（2024年生の2歳まで。成績は2026年11月22日まで）。2026年の秋から始めるときは型のまま、
   // 2027年から後に始めるときは、その年の始めの世界として生年をずらし、その年の2歳の世代を作る
   const now = absWeek(), late = S.year > 2026, shift = late ? S.year - 2027 : 0;
@@ -289,6 +393,7 @@ function rvInit() {
   if (late) rvHerdCrop(S.year - 2);   // 2026年の秋は、2歳（2024年生）が型にいる。2025年生は年が明けてから群れの仔で（rvNewYear）
   for (const h of rvActive()) if (ageOf(h) >= 3) h.fat = Math.round(rnd() * 30);   // 始めの週にみなが申し込まないよう、前の年の疲れを残す（8ずつ抜ける）
   rgInit();   // 地方・海外のライバル（world.js）
+  S.rv.rpc = rgPcNow();   // 地域の1世代の頭数（前の版のセーブで足すかどうかを決める。world.js の rgTopUp）
 }
 
 // 実名で表示（系譜タブの「設定とデータ」、S.ui.realNm）。型から作った最初の世代のライバルは、実名 rn（js/data/realnames.js）とゲームの名前 nm0 を持つ。
@@ -329,7 +434,8 @@ function rvChooseAll() {
     // 海外の大レースは、実際に遠征した JRA の馬の頭数（平均 ABROAD_JP）から引く頭数まで
     if (!lim.has(rc.id)) {
       const cap = fullGate(rc), fx = isG1(rc) && !rc.extra ? Math.round(FILL.foreign[rc.nm] || 0) : 0, rng = entryRng(S.seed || 1, 'entry', now, rc.id);
-      lim.set(rc.id, rc.abroad ? abroadDemand(rc, rng) : isFinite(cap) ? Math.max(0, sampleDemand(rc, rng, cap) - fx) : Infinity);
+      // ケンタッキーダービーは点の招待を受けた馬だけが出られる（canEnter の tripEnterGate。expedition.js）ので、頭数では切らない
+      lim.set(rc.id, rc.nm === KYD.nm ? Infinity : rc.abroad ? abroadDemand(rc, rng) : isFinite(cap) ? Math.max(0, sampleDemand(rc, rng, cap) - fx) : Infinity);
     }
     return lim.get(rc.id);
   };
@@ -407,22 +513,26 @@ function planTop(rc) {
 // ライバルの結果を記録する（自分の馬の applyResult と同じ項目。お金はライバルの陣営のもの）。pos: 着順（競走中止は null）
 function rvRecord(h, rc, pos, rn, res) {
   const wasMaiden = h.r.w === 0;
+  const jxG = rc.jx && !h.rg ? exchJraGain(h, rc, pos) : null;   // JRA 交流を勝った JRA の馬の収得賞金（勝ちを数える前のクラス。exchange.js）
   h.r.n++;
   if (pos === 1) { h.r.w++; if (rc.cls === 'op') h.r.ow++; if (isGraded(rc)) { h.r.gw++; h.gwH.push([absWeek(), rc.g, rc.sex === 'F', ageOf(h)]); } if (isG1(rc)) { h.r.g1++; (h.titles ||= []).push(`${S.year} ${rc.nm}`); } }
   else if (pos === 2) h.r.p2++; else if (pos === 3) h.r.p3++;
   if (pos) h.r.e += placeGross(rc, pos);
-  if (!h.rg) leadAdd(h, rc, pos, pos ? placeGross(rc, pos) : 0);   // 父の種牡馬リーディング（JRA の馬だけ）
-  const gain = pos ? skGain(rc, pos, h) : 0; h.r.sk = (h.r.sk || 0) + gain;
+  if (!h.rg && !rc.loc && !rc.trip) leadAdd(h, rc, pos, pos ? placeGross(rc, pos) : 0);   // 父の種牡馬リーディング（JRA の馬だけ。地方の地元のレースと番組にない全国交流の重賞は入れない。applyResult と同じ）
+  const gain = jxG ?? (pos ? skGain(rc, pos, h) : 0); h.r.sk = (h.r.sk || 0) + gain;
   noteRun(h, rc, pos ?? STOP_POS, { gain, wasMaiden });
   h.xp = (h.xp || 0) + xpGain(rc);
-  if (pos) h.hr = Math.round((0.6 * rn.PF + 0.4 * (h.hr ?? rn.PF)) * 10) / 10;
-  rtNote(h, rc, rn, pos);   // レーティング（rating.js）
-  h.bwL = rn.bw; h.bwV = rn.bwV;
+  if (pos && !rc.loc) h.hr = Math.round((0.6 * rn.PF + 0.4 * (h.hr ?? rn.PF)) * 10) / 10;
+  if (!rc.loc && !rc.trip) rtNote(h, rc, rn, pos);   // レーティング（rating.js）
+  if (!rc.loc) { h.bwL = rn.bw; h.bwV = rn.bwV; }   // 地元の番組のレース（自分の馬と走った回）は、見立てと馬体重を書かない（軽いレース nrRun とそろえる。書くと次の本の計算で引く乱数の数が変わる）
   h.hist.unshift(histRow(rc, pos, rn, res));   // 自分の馬と同じ項目（races.js）
   const cap = h.rg ? RG[h.rg].hist : RV.hist;
   if (h.hist.length > cap) h.hist.length = cap;
   h.fat = clamp(fatAfter(h.fat, rc, h), 0, 100);
-  // 中止のあとは引退か休養。完走した馬はレースのあとの故障（中止になった分を引く）
+  // 中止のあとは引退か休養。完走した馬はレースのあとの故障（中止になった分を引く）。
+  // 地元の番組のレース（名前のある地元の馬・よその地区の馬・JRA 交流の JRA の馬）の故障は、軽いレースと同じ馬と週のくじ（narrival.js の nrAfter → nrInj）。
+  // 自分の地方の馬が同じレースに出るかで、故障のくじと本の乱数が変わらないように
+  if (rc.loc) return;
   if (!pos) { const o = stopAfter(); if (o.kind === 'retire') rvRetireRun(h); else h.injW = absWeek() + o.wks; }
   else if (rnd() < Math.max(0, injP(h) - stopP(rc, rn.risk ?? 1))) { const o = injDraw(h); if (o.kind === 'retire') rvRetireRun(h); else injApply(h, o); }   // 故障の重さは自分の馬と同じ（races.js の injDraw）
 }

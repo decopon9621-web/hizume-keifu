@@ -172,7 +172,7 @@ function fxMotion(res) {
   const g = fxGeom(res.venue, rc.sf, D, rc.lay), Wt = g.W;
   const rand = fxRng(hash32(`${rc.id}|${D}|${src.map(r => `${r.no}:${r.time.toFixed(3)}`).join(',')}`));
   const tw = src[0].time, x = res.x || 0, [f3b, l3b] = f3l3Base(rc.sf, D);
-  const f3 = res.f3 || f3b, l3 = res.l3 || l3b, spread = 1.4 - 0.4 * x, a600 = D - 600;
+  const f3 = res.f3 || f3b, l3 = res.l3 || l3b, spread = res.spread ?? 1.4 - 0.4 * x, a600 = D - 600;   // spread: simulate と同じ（芝とダートで違う。前の結果は芝の値）
   const R = src.map((r, i) => {
     const pass = r.pass || [];
     return { i, r, no: r.no, waku: r.waku || Math.min(8, r.no), nm: r.nm, nm0: r.nm0, mine: !!r.mine, silk: r.silk, coat: fxCoatOf(r), qi: r.qi ?? i, grp: r.grp ?? 2, kk: !!r.kk, dk: !!r.dk,
@@ -217,7 +217,8 @@ function fxMotion(res) {
   const b3 = x >= 0 ? [fxLerp(0.335, 0.345, x), fxLerp(0.325, 0.322, x)] : [fxLerp(0.335, 0.322, -x), fxLerp(0.325, 0.33, -x)];
   const prof = h => { const k = clamp((h.i - h.u4) / N, -0.5, 0.5), a1 = b3[0] - 0.03 * k; return [a1, a1 + b3[1]]; };
   const phi = (pr, dd) => dd <= 200 ? pr[0] * dd / 200 : dd <= 400 ? fxLerp(pr[0], pr[1], (dd - 200) / 200) : fxLerp(pr[1], 1, (dd - 400) / 200);
-  const late = C.filter(c => c.p != null && c.m > a600 + 25 && c.m < D - 25);
+  // 残り600mのすぐ後ろ（90m以内）のコーナーも、最後のコーナーでなければ使わない（函館・福島・小倉のダートの3角。残り600m→3角→4角で並びが行き来する）
+  const late = C.filter(c => c.p != null && c.m > a600 + 25 && c.m < D - 25 && (c.p === P - 1 || c.m > a600 + 90));
   const syn = [D - 400, D - 200].filter(d => d > a600 + 30 && !late.some(c => Math.abs(c.m - d) < 50));
 
   // 通る点。固定の点（残り600m・ゴール）はそのまま。順番のある点（序盤・コーナー）は、前の点から無理のない速さで届き、
@@ -271,7 +272,8 @@ function fxMotion(res) {
 
   // ---- 内外 ----
   const tEnd = Math.max(...R.map(h => h.time)) + 5, steps = Math.ceil(tEnd / FX_DT) + 2;
-  const LN = new Float32Array(steps * N), PH = new Float32Array(steps * N), lo = 0.7, hi = Wt - 0.9;
+  // 内ラチ沿いの砂が深い地方の場（js/data/raceday.js の DIRT_RAIL）は、その日の深さに合わせて内を空けて走る
+  const LN = new Float32Array(steps * N), PH = new Float32Array(steps * N), lo = Math.min(Wt * 0.4, 0.7 + railOff({ ...rc, venue: res.venue }, res.y)), hi = Wt - 0.9;
   const dSet = g.straight ? 480 : clamp((C[0] ? C[0].m : 400) * 0.85, 120, 480);
   R.forEach(h => {
     h.gl = 1.0 + (g.straight ? N - h.no : h.no - 1) * 1.02;   // ゲートの位置（直線コースは外ラチの側が大きい馬番）
@@ -382,7 +384,9 @@ function fxMotion(res) {
     if (old && left < 520) for (const h of o.slice(0, 3)) if (!seen.has(h) && old.get(h) - rk.get(h) >= 3) { seen.add(h); ev.push({ t, kind: 'chase', h, wide: laneAt(h, t) > Wt * 0.42, inside: laneAt(h, t) < 3 }); }
   }
   const margin = src[1] ? src[1].margin : '';
-  ev.push({ t: tw, kind: 'finish', o: R, margin, photo: FX_CLOSE.includes(margin) });
+  // sashi: 勝ち馬が残り200mで先頭でなかった（差し切った）。caught: ゴールの1秒前は2着の馬が勝ち馬より前にいた（写真判定で「捕らえた」）
+  const o1 = orderAt(tw - 1);
+  ev.push({ t: tw, kind: 'finish', o: R, margin, photo: FX_CLOSE.includes(margin), sashi: D > 400 && orderAt(tFront(D - 200))[0] !== R[0], caught: !!R[1] && o1.indexOf(R[1]) < o1.indexOf(R[0]) });
   ev.sort((a, b) => a.t - b.t);
 
   return { res, rc, g, R, N, D, W: Wt, tw, tEnd, at, orderAt, laneAt, tFront, events: ev, f3: f3s ?? res.f3, l3: l3s ?? res.l3, pace: res.pace, laps, photo: FX_CLOSE.includes(margin), margin, fk };

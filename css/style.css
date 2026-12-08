@@ -305,11 +305,13 @@ details.cond[open] summary{color:var(--ink)}
 .fchip{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 11px;font-size:12.5px;font-weight:700;cursor:pointer;color:var(--muted)}
 .fchip[aria-pressed="true"]{background:var(--sire-bg);border-color:var(--sire);color:var(--sire)}
 .filters select{margin-left:auto;padding:4px 8px;font-size:13px}
+.filters select + select{margin-left:0}
 .fsep{width:1px;height:18px;background:var(--line);margin:0 2px}
 .filters.sub{padding-left:10px;border-left:2px solid var(--sire-bg)}
 .empty.slim{padding:14px 16px;justify-items:start;text-align:left;margin-bottom:6px}
 .slist{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.srow{appearance:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name grades fee" "line badges badges";gap:2px 12px;align-items:center;padding:9px 8px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+.srow{appearance:none;width:100%;display:grid;grid-template-columns:minmax(min(8em,35%),1fr) auto auto;grid-template-areas:"name grades fee" "line badges badges";gap:2px 12px;align-items:center;padding:9px 8px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer}
+/* 馬名の列は8em（狭い画面は行の35%）より細くしない（印が多い行で、印の列が広がって馬名が1字ずつ折り返していた） */
 .srow:hover{background:var(--surface)}
 .srow[aria-pressed="true"]{background:var(--sire-bg);box-shadow:inset 3px 0 0 var(--sire)}
 .sname{grid-area:name;font-weight:700;display:flex;gap:6px;align-items:center;min-width:0}
@@ -326,6 +328,7 @@ details.cond[open] summary{color:var(--ink)}
 .diag-foot small{font-size:11px;color:var(--muted);font-weight:700}
 .diag-foot b{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 .diag-foot .btn{margin-left:auto}
+.diag-foot .btn.armed{white-space:normal}   /* 近親配合の2度押しの文言（近交係数とクロス）は長いので折り返す */
 .warnline{margin:0;font-size:13px;color:var(--warn);font-weight:700}
 @media (max-width:900px){.breed{grid-template-columns:1fr}.diag{position:static;max-height:none;order:-1}}
 
@@ -417,6 +420,7 @@ details.pedd[open] summary{margin-bottom:8px}
 
 /* market */
 .mk-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.mk-more{padding:12px 4px;text-align:center}
 .mk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--line)}
 .mk-main{display:flex;flex-direction:column;gap:1px;min-width:0}
 .mk-main .ttl{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
@@ -626,3 +630,20 @@ table.tb tr:last-child td{border-bottom:0}
 @media (max-width:560px){.seg{flex-wrap:wrap}.seg-b{padding:6px 10px;font-size:13px}}
 /* 出走の見込みの低い登録の知らせ（出馬投票の前） */
 .warn-bar{margin:8px 0 10px;border-color:color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 7%,var(--surface))}
+
+/* 地方（南関東）の開催の暦（js/ui/local.js） */
+.lc-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:8px 0}
+.lc-t{margin:0 0 4px;font-weight:700;font-size:13px}
+.lcal{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}
+.lcal th{font-weight:400;color:var(--muted);padding:2px 0;font-size:11px}
+.lcal td{vertical-align:top;border:1px solid var(--line);padding:2px 3px;height:42px;background:var(--surface);overflow:hidden}
+.lcal td.lc-x{background:transparent;border-color:transparent}
+.lcal td.lc-on{background:var(--surface-2)}
+.lcal td.lc-now{box-shadow:inset 0 0 0 2px var(--turf)}
+.lc-d{display:block;color:var(--muted);font-size:10.5px;line-height:1.2}
+.lc-v{display:inline-block;margin-right:2px;font-weight:700;color:var(--ink)}
+.lc-v.n{color:var(--turf)}
+.lc-g{display:block;font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc-g .gr{font-size:9px;padding:2px 3px 1px;margin-right:2px}
+.gr.gs{background:var(--g3)}
+@media (max-width:520px){.lcal{font-size:10.5px}.lcal td{height:36px;padding:1px 2px}.lc-g{display:none}}

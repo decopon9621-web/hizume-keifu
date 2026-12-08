@@ -119,6 +119,9 @@ const cmpKey = (a, b) => { for (let i = 0; i < Math.max(a.k.length, b.k.length);
 const sameKey = (a, b) => a.k.length === b.k.length && a.k.every((v, i) => v === b.k[i]);
 const kindOf = c => c.kind || 'jra';
 const hasRight = (c, p, year, nar = false) => (c.rights || []).some(r => r.to === p.nm && r.y === year && !!r.nar === nar);
+// 地方馬の優先出走（一般事項Ⅴ2(4)ハ）: GⅠは[地]の権利のある馬。GⅠのステップ競走は芝実績馬だけ（ゲームは芝実績を持たないので優先しない）。
+// ほか（特別指定交流競走と、ダートの交流重賞）はすべての地方馬（申し込めるのは競走条件の合う馬と、古馬のダートの重賞はオープンの馬だけ。locjra.js の locJraCan）
+const narPrio = (c, p, year, g1) => kindOf(c) === 'nar' && (g1 ? hasRight(c, p, year, true) : !(LOC_JRA_STEP.has(p.nm) && !LOC_JRA_DIRT.has(p.nm)) || !!c.turf);   // ダートの交流重賞はステップでも地方馬の優先。芝のステップは芝実績馬（c.turf）だけ
 // 除外された馬の次走優先権が、このレースで使えるか（同じ種類の競走で、最後の除外から2か月以内）
 const exclValid = (e, p, now) => !!e && e.kind === exclKindOf(p) && now > e.lastW && now - e.lastW <= ENTRY_RULE.exclKeepW;
 const fanPtsOf = c => c.fanPts ?? (c.dp ?? c.sk) * FILL.fanPerDp;
@@ -141,7 +144,7 @@ function stageList(st, pool, ctx) {
   } else if (st === 'rights') m = pool.filter(c => hasRight(c, p, year)).map(c => mk(c, [0]));
   else if (st === 'fan') { m = pool.filter(c => kindOf(c) === 'jra' && fanOf(c) <= FAN_VOTE.within).map(c => mk(c, [fanOf(c)])); limit = FAN_VOTE.top; }
   else if (st === 'foreign') m = pool.filter(c => kindOf(c) === 'foreign').map(c => mk(c, [0]));
-  else if (st === 'nar') m = pool.filter(c => kindOf(c) === 'nar' && (!ctx.g1 || hasRight(c, p, year, true))).map(c => mk(c, [0]));
+  else if (st === 'nar') m = pool.filter(c => narPrio(c, p, year, ctx.g1)).map(c => mk(c, [0]));
   else if (st === 'topweight') { m = pool.filter(c => c.hw != null).map(c => mk(c, [-c.hw])); limit = R.hcTop; }   // 同じ重量は抽選
   else if (st === 'excl') {   // 除外回数の多い順（同じ回数は抽選。オープンは収得賞金順に準じる）。新馬は5頭分を優先にあてない
     const op = exclKindOf(p) === 'op23';
@@ -244,6 +247,9 @@ function demandKey(p) {
   return y ? g + 'y' : g === 'G3' && p.wt === 'ハンデ' ? 'G3h' : g;
 }
 // 申込頭数を1回引く（フルゲート × exp(μ + σ×N(0,1))）
+// 名前のある馬（1世代1,000頭。牡馬はおよそ2勝クラス・牝馬は1勝クラスの水準まで）がその水準の馬の全部とみるレース: JRA の2勝・3勝クラスと
+// オープン（リステッド・重賞・GⅠ）。地方・海外のレース（JRA の申込枠）はいままでどおり
+const namedLevel = p => !p.extra && !p.abroad && !p.nar && (p.cls === 'c2' || p.cls === 'c3' || p.cls === 'op');
 function sampleDemand(p, rng, cap = fullGate(p)) {
   if (!isFinite(cap)) return 0;
   const [mu, sg] = DEMAND[demandKey(p)] || [0, 0.3];
@@ -361,7 +367,15 @@ function entryFillers(p, n, rng, opt = {}) {
 const FILL_SHIFT_MAX = 2;
 function entryDraw(p, known, rng, opt = {}) {
   const cap = opt.cap ?? fullGate(p), now = opt.now ?? raceAbsWeek(p);
-  const world = sampleDemand(p, rng, cap), rivals = known.filter(c => !c.mine), nf = Math.max(0, world - rivals.length);
+  // 名前のある馬の水準のレース（namedLevel）は、名前のある馬と自分の馬だけが申し込み、名前のない馬は、実際の頭数（申込の多さ sampleDemand。フルゲートまで）に
+  // 足りない分を埋めるだけ（申込の多さのためだけに馬を作らない。名前のない馬が名前のある馬を除外しない）。
+  // ほかのレース（新馬・未勝利・1勝クラス）は、名前のある1世代1,000頭より下の馬が実際に大勢いるので、申込の多さから名前のない申込馬を作る。
+  // JRA の GⅠ も申込の多さから: ライバルは GⅠ に強い順の10頭までしか申し込まないので（rivals.js の RV.g1Max）、残りの枠を争う名前のある水準の馬の代わり。
+  // 見込み（opt.guess: 名前のある申込馬がまだ分からない先の週）の2勝・3勝クラスも申込の多さから（ライバルがその分を実際に申し込んで混むので）。
+  // 規則で申し込めない馬（ハンデ戦の通算1走など。entryBar）は頭数に数えない
+  const world = sampleDemand(p, rng, cap), rivals = known.filter(c => !c.mine);
+  const free = namedLevel(p) && !isG1(p) && !(opt.guess && (p.cls === 'c2' || p.cls === 'c3'));
+  const nf = free ? Math.max(0, Math.min(world, cap) - known.filter(c => !entryBar(c, p)).length) : Math.max(0, world - rivals.length);
   const str = p.str ?? raceOf(p).str, over = rivals.reduce((a, c) => a + (c.A != null ? c.A - str : 0), 0);
   const shift = nf && !p.extra ? clamp(over / nf, 0, FILL_SHIFT_MAX * fillOf(p.str === undefined ? raceOf(p) : p)) : 0;
   const fillers = entryFillers(p, nf, rng, { now, cap, ratio: isFinite(cap) ? (nf + known.length) / cap : 1, known, shift });
@@ -421,9 +435,9 @@ function rightsOf(h, year) {
 function entryCandidate(h, p, now = raceAbsWeek(p)) {
   const a = ageOf(h), rc = p.str === undefined ? raceOf(p) : p, x = candOf(h, a, now);
   return {
-    id: h.id, nm: h.nm, mine: !!(S && S.horses[h.id]), kind: h.kind || 'jra', sex: h.sx, age: a, lv: x.lv, starts: h.r.n,
-    sk: h.r.sk || 0, skTurf: x.skTurf, dp: x.dp, lastW: x.lastW, lastPos: x.lastPos,
-    transfer: !!h.transfer && !h.r.n, excl: h.excl || null, rights: x.rights, rating: x.rating,
+    id: h.id, nm: h.nm, mine: !!(S && S.horses[h.id]), kind: h.kind || ((h.loc && h.st === 'train') || h.rg === 'nar' ? 'nar' : 'jra'), sex: h.sx, age: a, lv: x.lv, starts: h.r.n,   // 地方の所属の自分の馬は地方馬（locjra.js）
+    sk: h.rg === 'nar' ? jraSkOf(h) : h.r.sk || 0, skTurf: x.skTurf, dp: x.dp, lastW: x.lastW, lastPos: x.lastPos,
+    transfer: (!!h.transfer && !h.r.n) || !!h.jtf, turf: (h.loc || h.rg === 'nar') && locTurfOk(h, now, p) ? true : undefined, excl: h.excl || null, rights: x.rights, rating: x.rating,
     fan: h.fan, fanPts: (h.r.e || 0) + 5000 * (h.r.g1 || 0), hw: p.wt === 'ハンデ' ? entryWeight(h, rc).w : null,
     block: h.block || (S && S.block) || ENTRY_BLOCK_DEFAULT,
   };
@@ -476,6 +490,7 @@ function noteRun(h, p, pos, opt = {}) {
   h.lastW = now; h.lastPos = p.extra ? null : pos;   // 地方・海外は前走の着順の優先に数えない（出走間隔には数える）
   h.runs = [...(h.runs || []).filter(w => w < now), now].slice(-(LOAD_MAX + 1));   // 走った週（放牧までの続けての出走を数える。races.js の campaignN。詰めて使う厩舎は6走まで）
   delete h.excl;
+  if (h.jtf && !p.extra) delete h.jtf;   // 地方から移って JRA で初めて走った（転入初出走の順位はここまで。locjra.js の jraMove）
   const year = Math.floor(now / WEEKS.length), got = p.extra ? [] : rightsFrom(p, pos, !!opt.wasMaiden, year);
   if (got.length || h.rights) {   // 今年の権利だけ残す（戦績から数え直した分と重ならないように、同じ権利は1つに）
     const all = [...rightsOf(h, year).filter(r => r.y === year), ...got];
@@ -492,7 +507,10 @@ function entryOutlook(h, p, opt = {}) {
   const now = opt.now ?? raceAbsWeek(p), cap = fullGate(p);
   if (p.abroad) return { label: '確実', p: 1, why: '海外のレースは登録・招待で決まる', cap, over: 0 };
   const c = entryCandidate(h, p, now);
-  const known = opt.known ?? (S ? byStatus('train').filter(x => x.id !== h.id && S.entries[x.id] === p.id).map(x => entryCandidate(x, p, now)) : []);
+  const own = opt.known ?? (S ? byStatus('train').filter(x => x.id !== h.id && S.entries[x.id] === p.id).map(x => entryCandidate(x, p, now)) : []);
+  // 名前のある馬の水準のレースは名前のない申込馬がいないので、その週のライバルの申込（週の初めにもう決めてあるとき）も入れる
+  const rv = !opt.known && namedLevel(p) && S && S.rvPlan && S.rvPlan.w === now ? rvPlanOf(p.id).filter(x => x.id !== h.id).map(x => ({ ...entryCandidate(x, p, now), A: effRating(x, raceOf(p)) })) : [];
+  const known = [...own, ...rv];
   const key = [p.id, now, JSON.stringify(c), known.map(k => k.id).join()].join('|');
   if (outlookCache.has(key)) return outlookCache.get(key);
   if (outlookCache.size > 400) outlookCache.clear();
@@ -532,15 +550,16 @@ function entryOutlook(h, p, opt = {}) {
 // 馬1頭の見込みは、その馬がその決定に加わったら入るかを、同じ規則（レーティング上位・GⅠ等優先・ファン投票・ハンデ上位・除外馬の優先 → 順位）で見た割合
 const ENTRY_SAMPLES = 12;
 const sampleCache = new Map();
-function entrySamples(p, now, known = []) {
+// known: 名前のある申込馬（null は分からない。先の週の見込み。entryDraw の guess）
+function entrySamples(p, now, known = null) {
   // 鍵にはライバルの世界（S.rv.key）と、申込馬の当日の力 A も入れる（A のない見込みと A のある見込みで、同じ決定を使い回さない）
-  const seed = S ? S.seed || 1 : 1, key = [seed, S && S.rv ? S.rv.key : '', p.id, now, known.map(c => c.A != null ? c.id + ':' + c.A.toFixed(2) : c.id).join()].join('|');
+  const seed = S ? S.seed || 1 : 1, key = [seed, S && S.rv ? S.rv.key : '', p.id, now, known ? known.map(c => c.A != null ? c.id + ':' + c.A.toFixed(2) : c.id).join() : '?'].join('|');
   let out = sampleCache.get(key);
   if (out) return out;
   if (sampleCache.size > 2000) sampleCache.clear();
   out = [];
   for (let i = 0; i < ENTRY_SAMPLES; i++) {
-    const r = entryDraw(p, known, entryRng(seed, 'line', now, p.id, i), { now, lean: true });
+    const r = entryDraw(p, known || [], entryRng(seed, 'line', now, p.id, i), { now, lean: true, guess: !known });
     out.push(r.over ? { over: true, rest: r.rest, cap: r.cap, ...r.line } : { over: false });
   }
   sampleCache.set(key, out);
@@ -549,6 +568,8 @@ function entrySamples(p, now, known = []) {
 // 申込馬 c が、引いた決定 s に加わったら入るか: { v: 1（入る）・0.5（同じ順位の抽選）・0, via: 入る段階, pos: 順位の段での位置（入れない分も） }
 function admitIn(c, p, s, now, year) {
   if (!s.over) return { v: 1, via: 'all' };
+  // 地方馬の優先（地方の所属の自分の馬。locjra.js）: 名前のない申込馬に地方馬はいないので、引いた決定に地方馬の段はない。地方馬の段は外国馬の次（GⅠはレーティング・権利の次）で、ほぼいつも空きがある
+  if (narPrio(c, p, year, isG1(p)) && entryPlan(p).stages.includes('nar')) return { v: 1, via: 'nar' };
   const rt = ENTRY_RULE.rating;
   for (const g of s.stages) {
     let k = null;
@@ -572,11 +593,12 @@ function admitIn(c, p, s, now, year) {
 }
 // 馬 h がレース p（通しの週 now）に出られる見込み: { p: 割合, via: いちばん多い入り方, border: ボーダーの馬（順位の段）, rest: 順位の付け方, c: 申込馬の形 }。
 // known: 名前のある申込馬（今週はライバルの申込予定と自分のほかの登録馬。先の週は分からないので空）
-function entryChance(h, p, now = absWeek(), known = []) {
+// known: 名前のある申込馬。渡さない・null は「分からない」（先の週。2勝・3勝クラスは申込の多さから混み具合を見る）
+function entryChance(h, p, now = absWeek(), known = null) {
   const c = entryCandidate(h, p, now), bar = entryBar(c, p);
   if (bar) return { p: 0, via: '', why: bar, c };
   if (p.abroad) return { p: 1, via: 'all', c };
-  const year = Math.floor(now / WEEKS.length), ss = entrySamples(p, now, known.filter(x => x.id !== c.id));
+  const year = Math.floor(now / WEEKS.length), ss = entrySamples(p, now, known ? known.filter(x => x.id !== c.id) : null);
   let sum = 0; const vias = {}, borders = [];
   for (const s of ss) {
     const a = admitIn(c, p, s, now, year); sum += a.v;

@@ -8,16 +8,22 @@
 // 地域の決まり。nm: 表に出す名前、perCrop: 1世代の頭数、retire: この歳で引退、studs: 世界に残す種牡馬の上限、mares: 繁殖牝馬の群れの上限（herd.js。新しい世代の母）、hist: 残す戦績の数、
 // keep: 種牡馬・繁殖牝馬になったときに残す戦績の数（格の高いレースから）、homeP: 走れる状態の週に地元のレースに出る割合（上位の地方馬は年に7〜9戦、欧米の一線級は年に5〜6戦）、
 // debut: 走り始める歳（香港は豪州・欧州から3歳で入る）、sires: 新しい世代の父の地域の重み（js/data/ovsseed.js の OVS_SIRES の地域）、gel: 牡馬は去勢（香港）
-// 海外は1世代の頭数を絞る（交流重賞の地方の枠より、海外の大レースの外国馬の枠が少ない。保存を軽くする）。群れは1世代の1.2倍を受胎させられる頭数より多めに（地方70・中東8。herd.js の HERD.birth）
+// 海外の世代は、その地域の上の方（大レースに出てくる馬）だけ。米国と欧州は1世代40頭（実際の生産は米国 約17,300頭・英愛仏 約18,400頭。日本の生産の G1 級の割合 0.18% を当てると
+// どちらも1世代に30頭あまりの G1 級がいるので、その G1 級と重賞の上の方）。豪州・香港・中東・韓国も同じく前の2.5倍（前は米国・欧州16頭で、海外の大レースの多くの枠をその場の馬で埋めていた。
+// ユーザー「海外馬…の数少なくない？」）。群れは1世代の頭数を受胎させられる頭数（herd.js の herdNeed ＝ 1.52 × 1世代）より多めに（地方70）。
+// 海外の群れと種牡馬の上限は2026年12月に倍に（ユーザー「海外の繁殖牝馬と種牡馬をもっと増やしたい」。前は群れ 米国・欧州76・豪州48・韓国29・中東19頭、種牡馬 25・25・12・6・3頭）。
+// 群れの仔は世代の約2.5倍（米国・欧州・豪州）で、世代に入らない分は海外のセリの1歳に出る（ovssale.js の ovsStock。中東・韓国はセリがなく、多い仔は世代に入らない）
 const RG = {
   nar: { nm: '地方', perCrop: 40, retire: 10, studs: 20, mares: 70, hist: 24, keep: 8, homeP: 0.2 },
-  us: { nm: '米国', perCrop: 16, retire: 6, studs: 15, mares: 30, hist: 16, keep: 6, homeP: 0.13, sires: { us: 1 } },
-  eu: { nm: '欧州', perCrop: 16, retire: 6, studs: 15, mares: 30, hist: 16, keep: 6, homeP: 0.12, sires: { eu: 1 } },
-  hk: { nm: '香港', perCrop: 8, retire: 9, studs: 0, mares: 0, hist: 16, keep: 6, homeP: 0.16, debut: 3, gel: 1, sires: { au: 1, eu: 0.7, us: 0.2 } },
-  au: { nm: '豪州', perCrop: 10, retire: 8, studs: 8, mares: 20, hist: 16, keep: 6, homeP: 0.15, sires: { au: 1, eu: 0.3 } },
-  me: { nm: '中東', perCrop: 4, retire: 8, studs: 2, mares: 8, hist: 16, keep: 6, homeP: 0.1, sires: { eu: 0.6, us: 0.6, me: 1 } },
-  kr: { nm: '韓国', perCrop: 6, retire: 8, studs: 4, mares: 10, hist: 16, keep: 6, homeP: 0.18, sires: { us: 1, kr: 1 } },
+  us: { nm: '米国', perCrop: 40, retire: 6, studs: 50, mares: 152, hist: 16, keep: 6, homeP: 0.13, sires: { us: 1 } },
+  eu: { nm: '欧州', perCrop: 40, retire: 6, studs: 50, mares: 152, hist: 16, keep: 6, homeP: 0.12, sires: { eu: 1 } },
+  hk: { nm: '香港', perCrop: 20, retire: 9, studs: 0, mares: 0, hist: 16, keep: 6, homeP: 0.16, debut: 3, gel: 1, sires: { au: 1, eu: 0.7, us: 0.2 } },
+  au: { nm: '豪州', perCrop: 25, retire: 8, studs: 24, mares: 96, hist: 16, keep: 6, homeP: 0.15, sires: { au: 1, eu: 0.3 } },
+  me: { nm: '中東', perCrop: 10, retire: 8, studs: 6, mares: 38, hist: 16, keep: 6, homeP: 0.1, sires: { eu: 0.6, us: 0.6, me: 1 } },
+  kr: { nm: '韓国', perCrop: 15, retire: 8, studs: 12, mares: 58, hist: 16, keep: 6, homeP: 0.18, sires: { us: 1, kr: 1 } },
 };
+// 前の版（2026年12月まで）の地域の1世代の頭数。前のセーブの世界の地域の世代を、いまの頭数まで足す（rgTopUp）ときと、とても古いセーブの世代の並べ直し（rgResex）に使う
+const RG_PC0 = { nar: 40, us: 16, eu: 16, hk: 8, au: 10, me: 4, kr: 6 };
 // 国 → 地域。地域の国の割合（新しい世代の所属）は型の馬の数から（rgCtryW）
 const RG_OF = { 英国: 'eu', アイルランド: 'eu', フランス: 'eu', 米国: 'us', 香港: 'hk', 豪州: 'au', UAE: 'me', サウジ: 'me', 韓国: 'kr' };
 const rgOn = () => typeof NAR_SEED === 'object';
@@ -41,7 +47,9 @@ function rgPeople(h, taken = null) {
   const nar = h.rg === 'nar', P = nar ? L.nar[h.blk] || L.nar[NAR_BLOCKS[0]] : L.abroad[h.blk] || L.abroad['英国'], nameOf = p => p.ab || p.nm, ow = at(nar ? L.narOw : P.ow, 'ow');
   // 強い馬ほど所属の上位の騎手（名簿の前の方）に乗ってもらう
   let jk = nameOf(at(P.jk, 'jk', overall(h) >= (nar ? 70 : 80) ? 3 : P.jk.length));
-  if (taken && taken.has(jk)) jk = nameOf(P.jk.find(p => !taken.has(nameOf(p))) || P.jk[0]);
+  // 主戦が乗れなければ同じ所属のほかの騎手。所属の騎手（海外は国ごとに14人）がみな乗っていれば、ほかの所属の騎手（遠征の騎手）。
+  // 海外の世代を増やしてから、ケンタッキーダービー（18頭）やメルボルンカップ（23頭）で同じ国の名前のある馬が14頭を超えることがあり、前は先頭の騎手が2頭に乗っていた
+  if (taken && taken.has(jk)) { const free = p => !taken.has(nameOf(p)), q = P.jk.find(free) || Object.values(nar ? L.nar : L.abroad).flatMap(x => x.jk).find(free); jk = nameOf(q || P.jk[0]); }
   if (taken) taken.add(jk);
   return { lab: h.blk, tr: nameOf(at(P.tr, 'tr')), jk, ow: { nm: ow.nm, silk: ow.silk, id: null } };
 }
@@ -67,25 +75,33 @@ function rgFromSeed(t, rg, used, shift, now) {
 function rgInit(rgs = Object.keys(RG)) {
   if (!S.rv) return;
   const now = absWeek(), shift = S.year > 2026 ? S.year - 2027 : 0;   // 型は2026年の馬。2026年に始めるときと2027年に始めるときはそのまま（rivals.js の rvInit と同じ）
-  for (const rg of rgs) {
-    if (!rgUsed(rg)) continue;
+  const todo = rgs.filter(rgUsed);
+  // 型の馬を先に全部の地域で作る。まだ走っている型の馬は種付けしない（ovsTwinBusy）が、前は地域ごとに型・世代・群れを順に作っていて、
+  // 米国の群れの種付けのときに、あとの地域（中東）の型の馬 Hit Show がまだいないので父に選ばれることがあった（群れを倍にして当たりやすくなった）
+  for (const rg of todo) {
     const used = rvNames();   // 前の地域で作った世代の名前も（地域ごとに引き直す）
     const seeds = rg === 'nar' ? NAR_SEED : OVS_SEED.filter(t => RG_OF[t[3]] === rg);
     for (const t of seeds) rgFromSeed(t, rg, used, shift, now);
+  }
+  for (const rg of todo) {
     // 型の少ない世代（若い世代と、型にいない下の順位）を作る。型は大レースを走った馬なので、2・3歳は少ない
     const R = RG[rg];
     for (let a = 2; a <= Math.min(R.retire - 1, rg === 'nar' ? 3 : R.retire - 1); a++) {
       const have = rgAll(rg).filter(h => h.by === S.year - a).length, want = Math.round(R.perCrop * (a <= 3 ? 1 : 0.6));
-      if (have < want) rgMakeCrop(rg, S.year - a, (want - have) / R.perCrop, have);
+      if (have < want) for (const h of rgMakeCrop(rg, S.year - a, (want - have) / R.perCrop, have)) if (rg !== 'nar') rgSynthRec(h);
     }
     herdInit(rg);   // 繁殖牝馬の群れ（いまいる馬の母から。herd.js）
   }
+  if (todo.includes('nar')) nrInit();   // 南関東と門別の名前のある地元の馬の厚みと格付け（narrival.js）
 }
 // 読み込んだ世界に、ある地域の馬がいなければ（この仕組みの前のセーブ）、型から足す
 function rgEnsure() {
   if (!S.rv) return;
   const miss = Object.keys(RG).filter(rg => rgUsed(rg) && !rvAll().some(h => h.rg === rg));
-  if (miss.length) rgInit(miss);
+  if (!miss.length) return;
+  rgInit(miss);
+  // いまの頭数で作った地域だと印を付ける（印のない地域は前の版の頭数 RG_PC0 として扱い、rgResex がいまの頭数で作ったばかりの世代を狭い幅に詰めないように。rgTopUp もこの地域を飛ばす）
+  S.rv.rpc = { ...(S.rv.rpc || RG_PC0), ...Object.fromEntries(miss.map(rg => [rg, RG[rg].perCrop])) };
 }
 // 地域の国の割合（新しい世代の所属）: 型の馬の数（香港・豪州・韓国は1か国）
 let RG_CTRY = null;
@@ -176,15 +192,26 @@ function rgMakeCrop(rg, by, share = 1, above = 0, foals = []) {
   crop.forEach(h => {
     const d = rgTargetAt(T, rk(h)) + sexTyp(h) - overall(h);
     h.g = h.g.map(v => abAdd(v, d));
-    for (const x of ['gbv', 'dg', 'bvd', 'xb', 'mat', 'block']) delete h[x];   // 群れの仔の、買われたときのための値（herd.js）
+    for (const x of ['gbv', 'dg', 'bvd', 'xb', 'mat', 'block', 'ls']) delete h[x];   // 群れの仔の、買われたときのための値（herd.js）。ls: セリに出た仔の印
     h.bv = rvBv(h); h.nm = npcName(used);
     S.rv.list[h.id] = h;
   });
   return crop;
 }
 
-// 地域の世代の強さの目安（地方 NAR_TARGET、海外 OVS_TARGET ＋ OVS_LIFT）と、順位 rank の強さ（いちばん下の順位より下は、順位が倍になるごとに2.2点下げる）
-const rgTable = rg => rg === 'nar' ? NAR_TARGET : (OVS_TARGET[rg] || OVS_TARGET.us).map(([r, v]) => [r, v + OVS_LIFT]);
+// 地域の世代の強さの目安（地方 NAR_TARGET、海外 OVS_TARGET ＋ OVS_LIFT）と、順位 rank の強さ（いちばん下の順位より下は、順位が倍になるごとに2.2点下げる）。
+// 海外の表の8位より下は、順位が倍になるごとに2.2点より速く下げない（型は日本の馬と同じレースを走った馬だけで、下の順位は前座の重賞などの馬になり、その地域の世代の
+// その順位の強さより弱い。米国の表は12位79.7 → 20位70.6 と急に落ちていて、世代を40頭にすると米国の下の半分が G3 の基準より弱くなった。ほかの地域の表は8位から下を
+// もともとこの延ばし方で作ってある（tools/world/ovsbuild.pl）ので、変わるのは米国の12位から下だけ）
+const OVS_TAIL = 2.2;
+const RG_TABLE = {};
+function rgTable(rg) {
+  if (rg === 'nar') return NAR_TARGET;
+  if (RG_TABLE[rg]) return RG_TABLE[rg];
+  const T = (OVS_TARGET[rg] || OVS_TARGET.us).map(([r, v]) => [r, v + OVS_LIFT]);
+  for (let i = 1; i < T.length; i++) if (T[i][0] > 8) T[i][1] = Math.max(T[i][1], +(T[i - 1][1] - OVS_TAIL * Math.log2(T[i][0] / T[i - 1][0])).toFixed(2));
+  return (RG_TABLE[rg] = T);
+}
 function rgTargetAt(T, rank) {
   const i = T.findIndex(([r]) => r >= rank), [ra, va] = T[Math.max(0, i - 1)], [rb, vb] = T[i < 0 ? T.length - 1 : i];
   return i < 0 ? vb - 2.2 * Math.log2(rank / rb) : rb === ra ? vb : va + (vb - va) * clamp((rank - ra) / (rb - ra), 0, 1);
@@ -192,17 +219,51 @@ function rgTargetAt(T, rank) {
 // 前の版のセーブ（牡牝をまとめて並べていた）の地方・海外の世代を、牡牝それぞれの順位に合わせ直す（rivals.js の rvResex から1回だけ）。型の馬（実名）は動かさず、その下から。
 // 地方・海外の引退は強さの順でないので、残った馬を世代の頭数の順位の幅いっぱいに置く
 function rgResex() {
-  const eff = h => overall(h) - sexTyp(h);
   for (const [rg, R] of Object.entries(RG)) {
-    const act = rgActive(rg), T = rgTable(rg);
-    for (const by of new Set(act.map(h => h.by))) {
-      const all = act.filter(h => h.by === by), crop = all.filter(h => !sexReal(h)).sort((x, y) => eff(y) - eff(x));
-      if (!crop.length) continue;
-      const from = all.length - crop.length + 1, rk = sexRanker(from, Math.max(from + crop.length - 1, R.perCrop), crop.length);
-      for (const h of crop) { const d = rgTargetAt(T, rk(h)) + sexTyp(h) - overall(h); h.g = h.g.map(v => abAdd(v, d)); h.bv = rvBv(h); }
-    }
+    // 順位の幅はそのセーブの世代の頭数（このとても古いセーブは前の版の頭数 RG_PC0。いまの頭数にすると、少ない世代を広い幅に並べて下の方を弱くしてしまう。足すのは rgTopUp）
+    const pc = (S.rv.rpc || RG_PC0)[rg] ?? R.perCrop;
+    for (const by of new Set(rgActive(rg).map(h => h.by))) rgRerank(rg, by, pc);
   }
 }
+// 地域 rg の世代 by の現役を、牡牝それぞれの順位で目安の強さ（rgTable）に並べ直す。型の馬（実名）は動かさず、その下から。世代の中の強さの順はそのまま、
+// 順位の幅は1世代 pc 頭（引退した馬がいれば、残った馬をその幅いっぱいに置く）
+function rgRerank(rg, by, pc) {
+  const eff = h => overall(h) - sexTyp(h), T = rgTable(rg), all = rgActive(rg).filter(h => h.by === by), crop = all.filter(h => !sexReal(h)).sort((x, y) => eff(y) - eff(x));
+  if (!crop.length) return;
+  const from = all.length - crop.length + 1, rk = sexRanker(from, Math.max(from + crop.length - 1, pc), crop.length);
+  for (const h of crop) { const d = rgTargetAt(T, rk(h)) + sexTyp(h) - overall(h); h.g = h.g.map(v => abAdd(v, d)); h.bv = rvBv(h); }
+}
+// 前の版のセーブ（地域の1世代が RG_PC0 の頭数）の世界に、いまの1世代の頭数まで現役を足す（読み込みで1回だけ。S.rv.rpc に足したときの頭数を残す）。
+// 足す数: 3歳以下は1世代の頭数。4歳以上は、前の頭数の世代の残り具合をそのまま広げる（16頭そろっていた世代なら約40頭、型の時代の約9頭の世代なら約23頭。少なくとも6割）。
+// 足したあと、前からいる馬と足した馬を、いまの頭数の幅と表（米国は12位から下を直した）で並べ直す（rgRerank。前からいる馬は前の頭数の幅に並んでいるので、
+// 足した馬を下に置くだけでは前からいる弱い方の馬より強くなり、米国は表の裾も前と違う）。
+// 群れ（RG.mares）は引退した牝馬で少しずつ増え、そのあいだの新しい世代の足りない分は名前のない母の仔
+function rgTopUp() {
+  if (!S.rv) return;
+  const pc = S.rv.rpc || RG_PC0;
+  for (const [rg, R] of Object.entries(RG)) {
+    const old = pc[rg] ?? R.perCrop;
+    if (old >= R.perCrop || !rgUsed(rg)) continue;
+    for (let a = 2; a <= R.retire - 1; a++) {
+      const by = S.year - a, have = rgActive(rg).filter(h => h.by === by).length; if (!have) continue;
+      const want = a <= 3 ? R.perCrop : Math.min(R.perCrop, Math.max(Math.round(R.perCrop * 0.6), Math.round(have * R.perCrop / old)));
+      if (have < want) for (const h of rgMakeCrop(rg, by, (want - have) / R.perCrop, have)) rgSynthRec(h);
+      rgRerank(rg, by, R.perCrop);
+    }
+  }
+  S.rv.rpc = rgPcNow();
+}
+// 最初の世界と足した世界の、3歳以上の海外の馬の今までの成績（型の馬の作り方 tools/world/ovsbuild.pl と同じ式）。前は0戦・経験0で、運の幅がいちばん大きく、
+// 経験の上積み（最大3点）もなく目安より弱く走り、ライバルのタブに0戦の5歳が並んでいた（1世代を2.5倍にして目立つ）。出走は3歳から年4走ほど、勝ちの割合は強さから
+function rgSynthRec(h) {
+  const a = S.year - h.by; if (a < 3) return;
+  // 出走は ovsbuild.pl の「前の走り」と同じく 4 ×（歳 − 3）＋ 2 を中心に、重賞勝ちは出走 × 勝ちの割合 × 0.4（勝ちの約4割）
+  const n = Math.max(1, Math.round(4 * (a - 3) + 2 + gauss() * 1.5)), wr = clamp(0.15 + (overall(h) - sexTyp(h) - 75) * 0.02, 0.05, 0.5);
+  const w = clamp(Math.round(n * wr + gauss() * 0.5), 0, n), gw = Math.min(w, Math.round(n * wr * 0.4)), p2 = Math.round((n - w) * 0.17), p3 = Math.round((n - w) * 0.15), now = absWeek();
+  h.r = { ...emptyRec(), n, w, p2, p3, gw, e: w * 1500 + gw * 4000 + n * 100 }; h.xp = +Math.min(40, n * 1.3).toFixed(1);
+  for (let i = 0; i < gw; i++) h.gwH.push([now - 20 - i * 8, 'G3', false, a - 1]);   // 別定の加増に使う（型の馬と同じ）
+}
+const rgPcNow = () => Object.fromEntries(Object.entries(RG).map(([rg, R]) => [rg, R.perCrop]));
 
 // ---- 交流重賞・海外の大レースに出る地元の馬 ----
 // レース p の地元の枠に出られる地域の現役馬を、選ぶ順に並べる。所属の重み（地方: 地元の場ほど多く、南関東は互いに行き来する。海外: people.js の ABROAD_FROM の国の重み）と、
@@ -213,7 +274,8 @@ function rgResex() {
 const RG_LEVEL = { slack: 4, k: 3 };
 function rgRank(p, taken) {
   let wOf;
-  if (p.nar) { const home = NAR_HOME[p.venue] || p.venue, south = NAR_SOUTH.has(home); wOf = h => h.rg !== 'nar' ? 0 : h.blk === home ? 6 : south && NAR_SOUTH.has(h.blk) ? 1 : 0.25; }
+  // 南関東と門別の名前のある地元の馬は、地元の格の決まり（narrival.js の nrExtraOk。古馬は A級など）に合う馬だけ
+  if (p.nar) { const home = NAR_HOME[p.venue] || p.venue, south = NAR_SOUTH.has(home); wOf = h => h.rg !== 'nar' || (nrCirc(h) && !nrExtraOk(h, p)) ? 0 : h.blk === home ? 6 : south && NAR_SOUTH.has(h.blk) ? 1 : 0.25; }
   else { const from = new Map(ABROAD_FROM[p.venue] || [['英国', 1]]); wOf = h => h.rg === 'nar' ? 0 : from.get(h.blk) || 0; }
   const rc = raceOf(p);
   return rgOrder(rgActive(), rc, p, taken, wOf, undefined, undefined, p.nar || p.g === 'G1' ? null : rc.str + fieldMax(rc.field) + RG_LEVEL.slack);
@@ -245,8 +307,9 @@ function rgOrder(list, rc, p, taken, wOf, bias = 2.5, noise = 3, lv = null) {
   for (const h of list) {
     const a = ageOf(h), w = wOf(h);
     if (!w || taken.has(h.id) || isInj(h) || h.fat > REST_FAT || (p.sex === 'F' && h.sx !== 'F') || !ageFits(p.age, a) || a < (RG[h.rg].debut || 2) || (a === 2 && S.month < 6)) continue;
-    const e = effRating(h, rc);
-    out.push({ h, k: e - (lv != null ? RG_LEVEL.k * Math.max(0, e - lv) : 0) + bias * Math.log(w) + noise * gauss() });
+    // 運: 名前のある地元の馬（南関東・門別）は馬とレースから決まる値（出られる馬の数が地元のレースの結果で変わっても、本の乱数の数を変えない。narrival.js）
+    const e = effRating(h, rc), z = nrCirc(h) ? hashN(S.seed || 1, 'rgo', p.id, S.year, h.id) : gauss();
+    out.push({ h, k: e - (lv != null ? RG_LEVEL.k * Math.max(0, e - lv) : 0) + bias * Math.log(w) + noise * z });
   }
   return out.sort((a, b) => b.k - a.k).map(x => x.h);
 }
@@ -295,6 +358,7 @@ function rgHome(h) {
   if (pos === 1) { h.r.w++; if (big) { h.lg = (h.lg || 0) + 1; if (top) (h.titles ||= []).push(`${S.year} ${big[0]}`); } }
   else if (pos === 2) h.r.p2++; else if (pos === 3) h.r.p3++;
   if (pos <= 5) h.r.e += Math.round(prize * split[pos - 1]);
+  if (nar && typeof nlHome === 'function') nlHome(h, { ...rc, extra: true, nar: true, sg: big ? big[1] : null }, pos, pos <= 5 ? Math.round(prize * split[pos - 1]) : 0);   // 地方のリーディング（narleading.js。乱数は使わない）
   // 戦績の表に残すのは地元の重賞だけ（ふだんのレースは数だけ。保存を軽くする）
   if (big) {
     h.hist.unshift([S.year, S.month, big[0], big[1], pos, N, Math.max(1, Math.min(N, pos + Math.round(gauss() * 1.5))), h.sx === 'F' ? 54 : 56, 1 + Math.floor(rnd() * N), '良', null, null, `${sf}${dist}`, '', rgPeople(h).jk, h.bwL || null, 0, '', null, venue, null, null]);
@@ -308,6 +372,7 @@ function rgWeek(raced) {
   if (!S.rv) return;
   for (const h of rgActive()) {
     if (raced.has(h.id)) continue;
+    if (nrCirc(h)) { h.fat = Math.max(0, h.fat - NRV.rec[nrCirc(h)]); continue; }   // 南関東と門別の地元の馬は地元の番組を走る（narrival.js の nrWeek）。疲れの抜け方は NRV.rec（実際の年の走る数に合わせる）
     const a = ageOf(h), R = RG[h.rg];
     if (!isInj(h) && h.fat <= REST_FAT && a >= (R.debut || 2) && !(a === 2 && S.month < 6) && rnd() < R.homeP) rgHome(h);
     else h.fat = Math.max(0, h.fat - 8);
@@ -323,15 +388,19 @@ function rgNewYear() {
   for (const [rg, R] of Object.entries(RG)) {
     if (!rgUsed(rg)) continue;
     for (const h of rgActive(rg)) {
+      if (nrCirc(h)) continue;   // 南関東と門別の地元の馬は地元の決まりで（narrival.js の nrNewYear）
       const a = ageOf(h), early = (rg === 'us' || rg === 'eu') && h.sx === 'M' && !h.gel && h.r.g1 >= 1 && a >= 4 && rnd() < 0.6;   // 欧米の G1 を勝った牡馬は4・5歳で種牡馬に
       const tw = ovsTwin(h);
       if (tw || a >= R.retire || early || (a >= 7 && rnd() < (h.r.w < 3 ? 0.35 : 0.12))) { rvRetire(h); if (tw && h.st === 'stud') h.st = 'gone'; }   // 実在の種牡馬のほうで付ける
     }
     rgHerdCrop(rg, S.year - 2);   // 群れの牝馬の仔から（herd.js）
   }
+  nrNewYear();   // 南関東と門別の地元の馬の引退・門別の番組賞金の切り替え・厚みの新しい2歳（narrival.js）
 }
 // 種牡馬・繁殖牝馬になったときの戦績: 格の高い順（G1・JpnI、重賞、地元の S1 …）、同じ格なら着順の良い順に n 走（並びは新しい順に戻す。JRA の群れの牝馬も herd.js の HERD.keep 走）
-const HIST_RANK = g => !g ? 9 : /1$/.test(g) && !/^S/.test(g) ? 0 : /^(G|Jpn)/.test(g) ? 1 : g === 'S1' ? 2 : 3;
+// 戦績の格は 'G1'・'海外G1'・'JpnI'（races.js の gradeText）と、地方の重賞の 'S1'（地元の重賞の表 NAR_RACES）・'SI'（南関東の番組）・'H1'（門別の番組）。
+// 前は H1 が G1 と同じ順、JpnI が G2 と同じ順になっていた
+const HIST_RANK = g => { if (!g) return 9; const x = g.replace(/^海外/, ''); return x === 'G1' || x === 'JpnI' ? 0 : /^(G|Jpn)/.test(x) ? 1 : x === 'S1' || x === 'SI' || x === 'H1' ? 2 : 3; };
 function rgKeepHist(h, n = RG[h.rg].keep) {
   const keep = h.hist.map((e, i) => ({ e, i })).sort((a, b) => HIST_RANK(a.e[3]) - HIST_RANK(b.e[3]) || (+a.e[4] || 99) - (+b.e[4] || 99) || a.i - b.i).slice(0, n);
   return keep.sort((a, b) => a.i - b.i).map(x => x.e);

@@ -15,7 +15,11 @@ const FX_FILES = [
   'js/data/jockey-frames.js',
   'js/ui/racefx/parts.js',
   'js/ui/racefx/overhead.js',
+  'js/ui/racefx/scenery.js',
+  'js/ui/racefx/goalpost.js',
   'js/ui/racefx/side.js',
+  'js/data/jockeycam-frames.js',
+  'js/ui/racefx/jcam.js',
   'js/ui/racefx/jockey.js',
   'js/ui/racefx/broadcast.js',
 ];

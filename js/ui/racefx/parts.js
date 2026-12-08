@@ -833,8 +833,12 @@ const fxMipFor = lv => lv === 'lo' ? 0.1 : 1;   // lo は 1m が 5〜55px の馬
 const fxIdle = typeof requestIdleCallback === 'function' ? f => requestIdleCallback(f, { timeout: 400 }) : f => setTimeout(f, 40);
 FX_PT.warm = [];
 // idleAt: 仕事が待ち始めた時刻。空きの短い呼び出しで待ち直しても、ここから 400ms たてば進める（120Hz の画面などでは、コマの間の空きがいつも 8ms より短い）
-const fxPartsIdle = () => { if (!FX_HF.idle && (FX_PT.warm.length || FX_HF.queue.length || FX_JF.queue.length)) { FX_HF.idle = true; FX_HF.idleAt ??= performance.now(); fxIdle(fxPartsPump); } };
+const fxPartsIdle = () => { if (!FX_PT.hold && !FX_HF.idle && (FX_PT.warm.length || FX_HF.queue.length || FX_JF.queue.length)) { FX_HF.idle = true; FX_HF.idleAt ??= performance.now(); fxIdle(fxPartsPump); } };
+// 騎手目線を見ているあいだは、横の映像の絵を焼く仕事を止める（on: 止める）。止めるのをやめたら続きを焼く
+function fxPartsHold(on) { FX_PT.hold = !!on; if (!on) fxPartsIdle(); }
 function fxPartsPump(dl) {
+  // 騎手目線を見ているあいだは焼かない（FX_PT.hold。replay.js が見せ方に合わせて付ける。横の絵を焼く1回 20ms ほどの仕事が、騎手目線のコマのあいだに入って重くした）
+  if (FX_PT.hold) { FX_HF.idle = false; return; }
   // 次のコマまでの空きが 8ms より短ければ、次の空きを待つ（待ち始めてから 400ms たてば、空きが短くても進める）
   if (dl && !dl.didTimeout && dl.timeRemaining() < 8 && performance.now() - FX_HF.idleAt < 400) { FX_HF.idle = false; fxPartsIdle(); return; }
   FX_HF.idleAt = null;
@@ -865,12 +869,16 @@ function fxFramesPrefetch(cz, blaze, set, lv) {
 function fxPartsWarm(mo) {
   FX_PT.warm.length = 0;
   if (!FX_USE_PARTS || !FX_JK.ready || !mo || !mo.R) return;
-  for (const h of mo.R) if (h && h.silk) FX_PT.warm.push(() => fxReady(fxJockeyBaked(h), 0.04));
+  // 前の騎手の絵は、清書した騎手が読めないときだけ（立ち姿・駈歩・掛かりの馬も清書した騎手になったので）
+  const jfOn = FX_USE_FRAMES && FX_HF.ready && FX_USE_JFRAMES && FX_JF.ready;
+  if (!jfOn) for (const h of mo.R) if (h && h.silk) FX_PT.warm.push(() => fxReady(fxJockeyBaked(h), 0.04));
+  // ゲートの立ち姿の馬の騎手（抑える）は、横の映像の最初のコマの前に焼く（fxPartsWarmNow。ゲートで十数頭をコマの中で焼かないように）
+  if (jfOn && (FX_JF.sets.hold || []).length >= 10) for (const h of mo.R) if (h && h.silk) FX_PT.warm.push(() => { const cv = fxJFramesBaked(h, 'hold', 'lo', true); return cv && fxReady(cv, fxMipFor('lo')); });
   // 清書した騎手は、先行争いの追う・そのあとのふつう・道中の抑えるの組を、遠い馬の大きさで、使う順に（組ごとに全部の馬を）手のすいた時に焼く
   // （ゲートは駈歩の馬で前の騎手の絵なので、横の映像の最初のコマの前には焼かない。直線だけのコースは抑えない。
   //  近い馬の大きさ・抑えるとふつうのあいだの組・直線のムチは、side.js が知らせる次の組を、使う1完歩前〜直線の 60m 手前から焼く。fxJFramesSoon）
   FX_JF.queue.length = 0;
-  if (FX_USE_FRAMES && FX_HF.ready && FX_USE_JFRAMES && FX_JF.ready) for (const set of fxJFWarmSets(mo)) for (const h of mo.R) if (h && h.silk) FX_JF.queue.push([h, set, 'lo', fxJFKey(h, set, 'lo')]);
+  if (jfOn) for (const set of fxJFWarmSets(mo)) if (set !== 'hold') for (const h of mo.R) if (h && h.silk) FX_JF.queue.push([h, set, 'lo', fxJFKey(h, set, 'lo')]);
   if (FX_USE_FRAMES && FX_HF.ready) {
     const seen = new Set();
     for (const h of mo.R) {
@@ -923,7 +931,8 @@ const FX_JF_LV = { hi: 1, lo: 0.5 };   // 色を焼く大きさ（保存した 1
 // 入らなければ、いちばん長く使っていない組から捨てる（スタートのあと、使い終わった追う・まだ使っていない抑えるなど。要るときにまた焼く）
 const FX_JF_BUDGET = 12e6;
 // 映像を作るときに焼く組（使う順。直線だけのコースは抑えない）
-const fxJFWarmSets = mo => ['push', 'ride', 'hold'].filter(s => (FX_JF.sets[s] || []).length >= 10 && !(s === 'hold' && mo.g && mo.g.straight));
+// ゲートの立ち姿の馬は抑えるの騎手（2026年12月から）なので、抑えるを先に。直線だけのコースも、ゲートでは抑えるを使う
+const fxJFWarmSets = mo => ['hold', 'push', 'ride'].filter(s => (FX_JF.sets[s] || []).length >= 10);
 function fxJFramesInit() {
   if (typeof FX_JFRAMES !== 'object' || !FX_JFRAMES) return;
   FX_JFRAMES.frames.forEach((fr, i) => { FX_JF.byName[fr.name] = i; const set = fr.name.replace(/-\d+$/, ''); (FX_JF.sets[set] || (FX_JF.sets[set] = [])).push(i); });
@@ -1000,15 +1009,22 @@ const FX_JF_WHIP = { cycle: 6, n: 3 };
 const fxJockeyStrike = (ph, h) => { const W = FX_JF_WHIP, off = Math.floor(hashU('rwhip', h.nm0 || h.nm || 'x') * W.cycle); return ((Math.floor(ph) + off) % W.cycle + W.cycle) % W.cycle < W.n; };
 // 馬のコマ frName に乗せる騎手のコマ（なければ null。いまの騎手の絵にする）。全力の組でも追っていれば（バテた馬）追うのコマ。
 // hold: 道中で抑える度合い（0〜1。side.js が完歩ごとに 0.25 ずつ動かす）。追っていなければ 1 は抑える、あいだは hold3・hold2・hold1（上体を1完歩に 3.5度ずつ替える）
+// 立ち姿・駈歩・掛かりの馬にも清書した騎手を乗せる（横からは清書の絵だけを出す。2026年12月、ユーザー。前はいまの騎手の絵 FX_JOCKEY）。
+// その組の騎手の絵はまだないので、近い組を借りる: 掛かり・立ち姿は抑える（上体を起こして手綱を引く）、駈歩はスタートの先行争いなら追う・ゴールのあとは抑える。
+// 置くのは、その馬の組の1完歩の鞍の平均（組ごとに求める）
+const FX_JF_ON = { race: 1, raceb: 1, drive: 1, driveb: 1, canter: 1, stand: 1, fight: 1 };
 function fxJFramePick(frName, ph, push, fight, h, hold = 0) {
   const hs = frName.replace(/-\d+$/, '');
-  if (!(hs === 'race' || hs === 'raceb' || hs === 'drive' || hs === 'driveb') || fight > 0.35) return null;
-  const k = +frName.slice(-2), pushing = hs.startsWith('drive') || push > 0.35, has = s => (FX_JF.sets[s] || []).length >= 10;
-  const set = pushing && push > 0.6 && has('whip') && fxJockeyStrike(ph, h) ? 'whip' : pushing ? 'push' : has(fxJFHoldSet(hold)) ? fxJFHoldSet(hold) : 'ride';
+  if (!FX_JF_ON[hs] || !(FX_HF.sets[hs] || []).length) return null;
+  const k = /-\d+$/.test(frName) ? +frName.slice(-2) % 10 : 0, has = s => (FX_JF.sets[s] || []).length >= 10, calm = hs === 'fight' || hs === 'stand' || fight > 0.35;   // 立ち姿は 'stand'（番号なし）
+  const pushing = !calm && (hs.startsWith('drive') || push > 0.35);
+  const set = calm ? (has('hold') ? 'hold' : 'ride') : pushing && push > 0.6 && has('whip') && fxJockeyStrike(ph, h) ? 'whip' : pushing ? 'push' : hs === 'canter' ? (has('hold') ? 'hold' : 'ride') : has(fxJFHoldSet(hold)) ? fxJFHoldSet(hold) : 'ride';
   const ids = FX_JF.sets[set], id = ids && ids[k];
   if (id == null) return null;
   // 鞍の平均（この ctx の m。胴を止めて置いたコマなので、組の中で横のずれは同じ）
   let Q = FX_JF.q[hs];
+  // 鼻先を止めて描いた組（駈歩・掛かり・立ち姿）も、組の平均の鞍に置けばよい（鞍の点はコマの胴のずれ b.dx を含み、ゲームが胴を止めるために戻すぶんと打ち消し合う。
+  // 鞍と騎手の前後のずれの幅は 駈歩 5.2cm・掛かり 1.5cm。見直しの案どおり b.dx の差を足すと 10.5cm・13.4cm に増えたので、足さない）
   if (!Q) { const g = FX_PT.geo, hids = FX_HF.sets[hs]; let x = 0, y = 0; for (const j of hids) { const p = fxPartsPt(g, FX_HFRAMES.frames[j].b, g.saddle); x += p[0]; y += p[1]; } Q = FX_JF.q[hs] = [x / hids.length, y / hids.length]; }
   return { set, id, col: k, Q };
 }

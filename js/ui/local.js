@@ -1,0 +1,192 @@
+// 地方（南関東4場）の画面: 出走タブの「地方」（開催の暦と、所属馬の今週のレース）・馬の頁の南関東の欄と転厩（core/local.js）
+'use strict';
+
+const LOC_AB = { 大井: '大', 船橋: '船', 川崎: '川', 浦和: '浦', 門別: '門' };
+// 今週（JRA の週末から次の週末の前の日まで）の月日の範囲 [始め, 終わりの次)
+// 1月第1週は、最初の JRA の日より前の正月の開催（川崎 1/1〜）も入る（core/local.js の LOC_DAYS）
+const locWeekSpan = (wk = S.week) => [wk === 0 ? '0101' : WEEKS[wk].dates[0], WEEKS[wk + 1] ? WEEKS[wk + 1].dates[0] : '1232'];
+// 格の短い名前（牧場の一覧・転厩の画面）
+const locGradeShort = g => /^2/.test(g || '') ? '2歳' : g === '3' ? '3歳' : /^3/.test(g || '') ? '3歳条件' : g || '格付けなし';
+// 格付けの点の名前（南関東は格付ポイント、門別は番組賞金）
+const locPtsText = h => h.loc && isMon(h.loc.at) ? `番組賞金 ${h.loc.pts}万円` : `ポイント ${h.loc.pts}`;
+const locDayLabel = d => `${mdLabel(d.md)} ${esc(d.venue)}${d.night ? '☆' : ''}`;
+// 地元のレースの1行の説明（日・場・R・コース・1着）
+const locRaceWhere = rc => `${mdLabel(rc.md)} ${esc(rc.venue)}${rc.night ? '☆' : ''}${rc.r ? rc.r + 'R' : ''}`;
+const locCourse = rc => `${rc.sf || 'ダ'}${rc.dist}m${rc.lay === '内' ? '（内）' : rc.lay === '外' ? '（外）' : rc.lay === '直' ? '（直線）' : ''}`;   // 海外の遠征は芝もある
+
+// 月の暦（月〜日）。開催のある日に場の略と昼夜（☆ナイター）、交流重賞と S重賞の名前。今週の範囲を囲む
+function locMonth(y, m) {
+  const first = new Date(PROGRAM_YEAR, m - 1, 1), days = new Date(PROGRAM_YEAR, m, 0).getDate(), lead = (first.getDay() + 6) % 7;
+  const [a, b] = locWeekSpan(), cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<td class="lc-x"></td>');
+  for (let d = 1; d <= days; d++) {
+    const md = String(m).padStart(2, '0') + String(d).padStart(2, '0'), ds = LOC_DAYS.filter(x => x.md === md && locCalShow(x.venue)), now = md >= a && md < b;
+    const marks = ds.map(x => {
+      const big = [...x.dx.map(id => PROGRAM_BY_ID.get(id)).filter(Boolean).map(p => `<span class="lc-g">${gradeBadge(p)}${esc(p.nm)}</span>`), ...LOC_SG.filter(s => s.venue === x.venue && s.md === md).map(s => `<span class="lc-g"><span class="gr gs">${esc(s.sg)}</span>${esc(s.nm)}</span>`)];
+      return `<span class="lc-v${x.night ? ' n' : ''}" title="${esc(x.venue)} ${locDayText(x)}${x.night ? '（ナイター）' : '（昼）'}">${LOC_AB[x.venue]}${x.night ? '☆' : ''}</span>${big.join('')}`;
+    }).join('');
+    cells.push(`<td class="${now ? 'lc-now' : ''}${ds.length ? ' lc-on' : ''}"><span class="lc-d">${d}</span>${marks}</td>`);
+  }
+  while (cells.length % 7) cells.push('<td class="lc-x"></td>');
+  const rows = []; for (let i = 0; i < cells.length; i += 7) rows.push(`<tr>${cells.slice(i, i + 7).join('')}</tr>`);
+  return `<div class="lc-m"><p class="lc-t">${y}年${m}月</p><table class="lcal"><thead><tr>${['月', '火', '水', '木', '金', '土', '日'].map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
+// 暦に出す場: 門別は、門別を地元にしたときか門別の所属の馬がいるとき。南関東は、門別を地元にしても出す（2歳の冬の移籍先）
+const locCalMon = () => (narMode() && isMon(S.home)) || locHorses().some(h => isMon(h.loc.at));
+const locCalShow = v => !isMon(v) || locCalMon();
+// 出走タブの地方の札: 地元と所属の地区から（南関東だけなら「地方（南関東）」、門別だけなら「地方（門別）」、両方なら「地方」）
+function locTabName() {
+  const c = new Set(locHorses().map(h => locCircOf(h.loc.at)));
+  if (narMode()) c.add(locCircOf(S.home));
+  if (!c.size) c.add('南関東');
+  return c.size > 1 ? '地方' : c.has('北海道') ? '地方（門別）' : '地方（南関東）';
+}
+// 出走タブの「地方」
+function locView() {
+  const hs = locHorses().sort((a, b) => ageOf(b) - ageOf(a) || b.loc.pts - a.loc.pts), wk = WEEKS[S.week], days = LOC_WEEK[S.week].filter(d => locCalShow(d.venue)), mon = locCalMon();
+  const [a, b] = locWeekSpan(), m2 = S.month === 12 ? 1 : S.month + 1;
+  const prev = md => { const d = new Date(PROGRAM_YEAR, +md.slice(0, 2) - 1, +md.slice(2) - 1); return String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
+  const title = `<h2 class="sec">${mon ? '地方' : '南関東'}の開催<small>今週 ${mdLabel(a)}〜${mdLabel(prev(b))} ／${days.length ? [...new Set(days.map(d => d.venue))].map(v => `${esc(v)} ${days.filter(d => d.venue === v).map(d => mdLabel(d.md).replace(/^\d+\//, '')).join('・')}`).join('、') : '開催なし'}</small></h2>`;
+  const next = LOC_DAYS.find(d => d.md >= b && d.wk > S.week && locCalShow(d.venue));
+  const cal = `<div class="lc-wrap">${locMonth(S.year, S.month)}${locMonth(S.month === 12 ? S.year + 1 : S.year, m2)}</div>
+    <p class="small muted">${(mon ? LOC_ALL : LOC_SOUTH).map(v => `${LOC_AB[v]}＝${esc(v)}`).join('・')}、☆はナイター。囲みが今週（JRA の土日から次の金曜まで）です。週送り1回で、JRA のレースのあとに今週の地方の開催日を日付の順に走らせます。${next ? `次の週の開催は${mdLabel(next.md)}の${esc(next.venue)}からです。` : ''}<br>大井はナイターと昼、船橋と川崎はナイター（川崎の正月は昼）、浦和は昼（薄暮）。B3 より下と2・3歳のレースは、大井は大井の馬だけ、船橋・川崎・浦和はこの3場の馬が出られます（A1〜B2 と重賞は4場から）。${mon ? '<br>門別は4月半ばから11月半ばまでの火・水・木（ナイター）で、門別の馬だけが出られます（南関東の馬は地方交流の重賞だけ。遠征）。冬は開催がないので、門別の馬は牧場で休ませるか、南関東へ移籍して走らせます。' : ''}</p>`;
+  if (!hs.length && narMode()) return `${title}${cal}<div class="empty"><p style="margin:0">地方に所属する馬はまだいません。市場で現役馬を買うと、行き先に選んだ競馬場（南関東4場か門別）の厩舎に入って走ります。生産した仔は、馬の頁で選んだ競馬場に2歳の1月に入厩し、南関東は5月の開催から、門別は4月半ばの開幕からデビューします。</p><button class="btn" type="button" data-a="tab" data-t="market">市場を見る</button></div>`;
+  if (!hs.length) return `${title}${cal}<div class="empty"><p style="margin:0">地方に所属する馬はいません。JRA の現役馬の頁の「地方へ転厩」で、大井・船橋・川崎・浦和・門別へ移せます。南関東は2〜6歳に中央の本賞金の下限があり（4〜6歳は勝ち数でも移れます。7・8歳は A級に格付けされる馬だけ）、門別は下限がなく番組賞金で格付けされます。まだ走っていない2・3歳は地方でデビュー。市場の「現役馬」で、中央を出た馬や地方の馬を買うこともできます。</p></div>`;
+  return `${title}${cal}<ul class="entries">${hs.map(locRow).join('')}</ul>
+    <p class="small muted">「おまかせ」は、疲れが抜けていれば出られるレースから勝ち負けの見込みと賞金・手当で選びます（在厩の場の出走奨励金が厚い）。1つの開催に1回まで、週に1走までです。南関東で開く交流重賞には、古馬は A級、3歳は B1 の下限以上、2歳は1勝以上で地方の枠から出られます。${mon ? '門別の交流重賞には、門別の馬が出られます（古馬は A級、3歳は番組賞金350万円超、2歳は1勝以上）。' : ''}地方の所属のまま出られる JRA のレース（認定馬などの特別指定交流競走、ダートの交流重賞など）は「JRA」の札で並び、JRA の馬と同じ決め方で出走馬が決まります（おまかせは勝ち負けの見込みがあるときだけ選びます）。<br>
+    遠征: ほかの地区の交流重賞（同じ格の条件に、他地区の枠の選定。実績は本賞金）、ほかの地区の地方全国交流の重賞（自分の地区の重賞と同じ条件）、海外の大レース（G1 は G1・JpnI の勝ちか重賞2勝、G2・G3 は重賞の勝ちか地区の重賞3勝。NAR の奨励金あり）にも出られます。サウジ・ドバイ・香港・韓国の招待競走は、招待が来ると調教師から「登録しますか」と相談があり（8週前から）、登録したレースだけに出ます。米国・欧州・豪州は自分で選びます。輸送費は主催者の補助の上限を超えた分だけ払います（海外は遠征費）。格付けの点は、南関東はダートグレードが表のポイント・地方の競走は1〜5着の本賞金の万円・海外は本賞金の万円（満額）、門別は他場の賞金の割合（表3）。おまかせは海外を選びません。</p>`;
+}
+function locRow(h) {
+  // auto: おまかせのときに走るレース（相談で登録した招待競走があればそれ。core/local.js の locChoice と同じ順。locPick は海外を選ばない）
+  const L = h.loc, opts = locOptions(h), cur = locSel(h), inv = tripInvited(h), pick = inv && opts.some(r => r.id === inv.id) ? inv : locPick(h), ch = locChoice(h), a = ageOf(h);
+  let state;
+  if (isInj(h)) state = `<span class="chip bad">故障療養中（あと${injLeft(h)}週）</span>`;
+  else if (absWeek() < L.ready) state = `<span class="small muted">${locReadyText(h)}</span>`;
+  else if (!L.g) state = '<span class="small muted">格付けがありません</span>';
+  else if (!opts.length) state = `<span class="small muted">今週は出られるレースがありません${isMon(L.at) && (locMdNow() >= '1113' || locMdNow() < '0415') ? '（門別は冬の休み。4月半ばの開幕まで。南関東へ移籍すれば冬も走れます）' : a === 2 && S.month < 5 && !isMon(L.at) ? '（2歳戦は5月の開催から）' : ''}</span>`;
+  else state = ch ? `<span class="chip turf">今週 出走</span> <b>${esc(ch.nm)}</b> <span class="small muted">${locRaceWhere(ch)}・${cur && cur !== 'rest' ? '自分で選んだレース' : tripNeedInvite(ch) ? '招待を受けて登録したレース' : 'おまかせ'}</span>` : `<span class="chip">今週 休み</span> <span class="small muted">${cur === 'rest' ? '休ませると決めています' : h.fat > REST_FAT ? `疲れを抜いています（疲労${h.fat}）` : '合うレースがありません'}</span>`;
+  const btn = (v, on, m, nm, d) => `<button class="ropt${v === 'rest' ? ' rest' : ''}" type="button" data-a="locent" data-id="${h.id}" data-v="${v}" aria-pressed="${on}"><span class="ro-m">${m}</span><span class="ro-b"><span class="ro-n">${nm}</span><span class="ro-d">${d}</span></span></button>`;
+  const raceBtn = rc => { const x = rc.loc ? locRaceFor(rc, [h]) : rc, jra = !rc.loc && !rc.extra, tn = tripNote(h, rc); return btn(rc.id, cur === rc.id, mark(markMargin(h, x)), `${gradeBadge(x)}<b>${esc(x.nm)}</b>${jra ? '<span class="chip">JRA</span>' : ''}${rc.jx ? `<span class="chip">JRA交流（${esc(rc.jx.jra)}）</span>` : ''}${rc.id === (pick && pick.id) ? '<span class="chip turf">おまかせの選び</span>' : ''}`, `${jra ? locJraRaceNote(h, x) : `${locRaceWhere(x)} ・ ${locCourse(x)}`} ・ ${weightText(entryWeight(h, x))} ・ 1着${yen(x.prize)}${tn ? ` ・ ${tn}` : x.loc && x.venue !== L.at ? ' ・ 他場' : ''}`); };   // JRA のレースは ui/locjra.js、tn: 遠征（expedition.js）
+  const cr = locCardRid(h), crc = cr && raceFromId(cr);   // 出馬投票の出馬表に入った交流重賞（変えられない）
+  if (crc) state = `<span class="chip turf">今週 出走</span> <b>${esc(crc.nm)}</b> <span class="small muted">${raceDay(crc)}・出馬表のとおり（出馬投票のあとは変えられません）</span>`;
+  const ctl = crc ? '' : opts.length && !isInj(h) ? `<div class="ropts" role="group" aria-label="${esc(h.nm)}の今週の地方のレース">
+    ${btn('auto', !cur, '任', '<b>おまかせ</b>', pick ? `いまの選び: ${locRaceWhere(pick)} ${esc(pick.loc ? locRaceFor(pick, [h]).nm : pick.nm)}${tripNeedInvite(pick) ? '（招待を受けて登録したレース）' : ''}` : '今週は休ませます')}
+    ${btn('rest', cur === 'rest', '休', '<b>今週は休み</b>', '')}</div>
+    <details class="ro-more"${cur && cur !== 'rest' ? ' open' : ''}><summary>レースを選ぶ ${opts.length}</summary><div class="ropts">${opts.map(raceBtn).join('')}</div></details>` : '';
+  const r = L.r, miss = crc ? [] : tripMissed(h);   // 他地区の枠に選ばれない見込みの交流重賞（expedition.js）
+  const missLine = miss.length ? `<p class="small muted" style="margin:4px 0 0">${miss.map(x => `${esc(x.p.nm)}（${esc(x.p.venue)}）は、${x.home ? '地元の地方の枠' : '他地区の枠'}${x.n}頭に${x.pri ? '優先出走権の馬の中で' : ''}実績（${x.p.age === '3' ? '地方の本賞金' : '本賞金'}）で${x.rank}番目のため選ばれない見込みです`).join('。')}</p>` : '';
+  const pri = (L.pri || []).filter(([, y]) => y >= S.year), priLine = pri.length ? `<p class="small" style="margin:4px 0 0">優先出走権: ${pri.map(([t, y]) => `${esc(t)}${y > S.year ? `（${y}年）` : ''}`).join('・')}</p>` : '';
+  const gl = gdjLine(h), gdj = gl ? `<p class="small" style="margin:4px 0 0">${esc(gl)}</p>` : '';   // グランダム・ジャパン（expedition.js）
+  const invBox = tripInvites(h).map(x => tripInvHtml(h, x)).join('');   // 海外の招待の相談（expedition.js）
+  return `<li class="entry" id="le-${h.id}">
+    <div class="e-top">
+      <button class="ename" type="button" data-a="horse" data-id="${h.id}"><b>${esc(h.nm)}</b><span class="small muted">${sexAge(h)} ・ ${esc(L.at)}所属 ・ ${esc(locGradeText(h))} ・ ${locPtsText(h)} ・ 地方 ${r[0]}戦${r[1]}勝 ・ 通算 ${recStr(h)} ・ ダ${h.d}m前後</span></button>
+      <div class="e-side"><div class="efat">${fatBar(h, true)}${condChip(h)}</div></div>
+    </div>
+    <p class="e-st">${state}</p>
+    ${ctl}${missLine}${priLine}${gdj}${invBox}
+    <p class="small muted" style="margin:4px 0 0">${esc(L.tr)}調教師（${esc(L.at)}）・主戦 ${esc(L.jk)}騎手</p>
+  </li>`;
+}
+
+// 海外の招待の相談の1件（core/expedition.js の tripInvites の1つ）: 調教師の言葉と、登録する・見送る
+function tripInvHtml(h, x) {
+  const tr = h.loc ? h.loc.tr : (ensureTrainer(h) || {}).ab || '';
+  const btn = (v, lab) => `<button class="btn sm${x.ans === v ? ' primary' : ''}" type="button" data-a="tripinv" data-id="${h.id}" data-k="${esc(x.key)}" data-v="${v}" aria-pressed="${x.ans === v}">${lab}</button>`;
+  // NAR の奨励金は馬ごとに1年に1回（core/expedition.js の tripNarAid）。招待のレースの年 x.y にもう受け取っていれば額を出さない
+  const aid = !h.loc || !(h.r.gw >= 1 || (ratingOf(h) ?? 0) >= TRIP_NAR_AID.rt) ? '' : h.loc.aidY === x.y ? `・NAR の奨励金は${x.y}年分を受け取り済み` : `・NAR の奨励金 ${yen(Math.min(TRIP_NAR_AID.amt, x.p.cost || 0))}（1年に1回）`;
+  const after = x.ans === 'yes' ? (h.loc ? '登録しました。その週は自分で別のレースか休みを選ばなければ出ます' : '登録しました。調教師の予定のその週に入れました') : x.ans === 'no' ? '見送ります' : '答えなければ見送りになります';
+  return `<div class="lc-inv" style="margin:6px 0 0"><p class="small" style="margin:0"><b>${esc(tr)}調教師から相談</b>${h.loc ? '' : `（${esc(h.nm)}）`}: 「${esc(x.p.nm)}（${mdLabel(x.p.md)} ${esc(x.p.venue)}・海外${gradeLabel(x.p.g)}・${x.d}週後）の招待が来ています${x.why ? `（${esc(x.why)}）` : ''}。登録しますか？」
+    <span class="muted">遠征費 ${yen(x.p.cost || 0)}${aid}。${after}</span></p>
+    <p style="margin:4px 0 0">${btn('yes', '登録する')} ${btn('no', '見送る')}</p></div>`;
+}
+// 出走登録（ui/race.js の entryView）: 自分の JRA の馬への海外の招待の相談
+function tripConsultView(hs) {
+  const rows = hs.flatMap(h => tripInvites(h).map(x => tripInvHtml(h, x)));
+  return rows.length ? `<section style="margin:8px 0"><h3 style="margin:0">調教師からの相談（海外の招待）</h3>${rows.join('')}<p class="small muted" style="margin:6px 0 0">サウジ・ドバイ・香港・韓国の招待競走とケンタッキーダービーは、招待を受けて登録したときだけ出られます（8週前から相談があります。ケンタッキーダービーは Japan Road と Euro/Mideast の道の点で招待）。</p></section>` : '';
+}
+
+// 馬の頁: 地方（南関東・門別）の所属の欄
+// 預ける厩舎の選び（core/local.js の locTrainers・locTrainerSet）。auto: 「おまかせ」を出す（入厩・転厩の前）
+// dc: 選んだときの動き（loctr: いまの厩舎を替える・育成馬の入厩の先、locmtr: 移籍・転厩の先）。名簿にない厩舎（前の版のセーブなど）は、そのまま1行目に出す
+function locTrainerSelect(h, at, cur, auto, dc = 'loctr') {
+  const L = locTrainers(at), miss = cur && !L.some(t => t.nm === cur);
+  return `<select data-c="${dc}" data-id="${h.id}" aria-label="${esc(h.nm)}を預ける${esc(at)}の厩舎">${auto ? `<option value="auto"${cur ? '' : ' selected'}>おまかせ（入るときに牧場が選ぶ）</option>` : ''}${miss ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : ''}${L.map(t => `<option value="${esc(t.nm)}"${t.nm === cur ? ' selected' : ''}>${esc(t.nm)}（昨年${t.w}勝・${t.rank}位・主戦 ${esc(t.jk)}）</option>`).join('')}</select>`;
+}
+function locFacts(h) {
+  const L = h.loc, r = L.r;
+  return [['所属', `${esc(L.at)}（${L.y0}年から）`], ['調教師', `${locTrainerSelect(h, L.at, L.tr, false)}<br><span class="small muted">厩舎を替えると、主戦はその厩舎の騎手になります</span>`], ['主戦', `${esc(L.jk)}騎手`], ['格付け', `${esc(locGradeText(h))}・${locPtsText(h)}`],
+    ['地方', `${r[0]}戦${r[1]}勝（${r[1]}-${r[2]}-${r[3]}-${r[0] - r[1] - r[2] - r[3]}）・本賞金 ${yen(Math.round(r[4] * 10) / 10)}${L.sw ? `・地方重賞 ${L.sw}勝` : ''}`],
+    ['馬体重', h.bwL ? `${h.bwL}kg（前走）` : '—'], ['調子', condChip(h)]];
+}
+// 馬の頁: 今週の地方の予定（ローテーションの代わり）と、地方の重賞の勝ち
+function locCareer(h) {
+  const L = h.loc, ch = locChoice(h), ti = L.ti && L.ti.length ? `<div class="titles">${L.ti.map(t => `<span class="chip gold">${esc(t)}</span>`).join('')}</div>` : '';
+  const now = absWeek(), st = absWeek() < L.ready ? locReadyText(h) : ch ? `今週は${locRaceWhere(ch)}の${esc(ch.nm)}（${locCourse(ch)}）に出ます` : '今週は休みです';
+  return `<section><h3>${locCircOf(L.at)}の予定 <span class="small muted" style="letter-spacing:0">${esc(L.at)}所属</span></h3><p style="margin:0">${st}</p>${ti}
+    <p class="small muted" style="margin:4px 0 0">今週のレースは「出走」タブの「地方」で選べます（おまかせ・休み・レースを選ぶ）。JRA へは下の「JRA へ移籍」で移せます。</p></section>`;
+}
+// 移る先のふつう: 中央の馬と門別の馬は大井、南関東の馬は門別
+const locMoveDefault = h => h.loc && !isMon(h.loc.at) ? '門別' : '大井';
+// 馬の頁: 地方へ転厩（JRA の現役馬。南関東4場か門別）と、地方の馬の地区の移籍（門別 ⇄ 南関東。2歳の冬に門別から南関東へ移るのがよくある形）。
+// 場を選び、入る格・点（南関東はポイント、門別は番組賞金）・預託料・最初に走れる週を見てから確定
+function locMoveView(h) {
+  if (narMode() && !h.loc && !h.lhist) return '';   // 地方の始め方では、自分の現役馬はみな地方の所属（JRA へ移籍した馬は戻せる。core/locjra.js）
+  const targets = !h.loc ? LOC_ALL : isMon(h.loc.at) ? LOC_SOUTH : ['門別'];
+  let at = (S.ui.locAt && S.ui.locAt[h.id]) || locMoveDefault(h); if (!targets.includes(at)) at = targets[0];
+  const c = locMoveCheck(h, at);
+  if (!c.ok && !c.pts && c.why && /現役|所属/.test(c.why)) return '';
+  const mon = isMon(at), a = ageOf(h), fee = mon ? MON_TRACK.fee : LOC_TRACK[at].fee, verb = h.loc ? '移籍' : '転厩';
+  const sel = targets.length > 1 ? `<select data-c="locat" data-id="${h.id}" aria-label="移る場">${targets.map(v => `<option value="${v}"${v === at ? ' selected' : ''}>${v}</option>`).join('')}</select>` : `<b>${esc(at)}</b>`;
+  const trSel = locTrainerSelect(h, at, locTrainerOf(at, S.ui.locTr && S.ui.locTr[h.id]) ? S.ui.locTr[h.id] : null, true, 'locmtr');   // 預ける厩舎（場を替えると、その場の名簿にない名前はおまかせに戻る）
+  const pt = mon ? `番組賞金 ${c.pts}万円。${h.loc ? (h.loc.mb != null ? '前に門別にいたときの番組賞金から' : '南関東の賞金から') : '中央の収得賞金と総賞金から'}`
+    : `ポイント ${c.pts}。${h.loc ? '門別などの1〜5着の本賞金' : '中央の本賞金'} ${yen(Math.round(h.r.e))} から`;
+  const gName = g => mon ? monGradeName(g, monSub(c.pts, g)) : g === '3' ? '3歳（格付け前）' : locGradeShort(g);
+  const rt = locReadyText(h, locReadyWeek(h), locNeedTest(h) ? (h.r.n ? '調教試験' : '能力試験') : '', at);   // 移ったあとの最初に走れる週（locMove が入れる値）
+  const what = c.debut ? `${esc(at)}でデビュー（${rt}）` : c.g ? `入る格 <b>${esc(gName(c.g))}</b>（${pt}）${rt ? `・${rt}` : ''}` : '';
+  const note = mon ? `門別は4月半ばから11月半ばまでの開催で、冬は休み（牧場で週${MON_TRACK.winter}万円）。門別の馬だけの番組（2歳戦が多い）と、門別の交流重賞に出られます。` : '南関東の地元のレースと、南関東で開く交流重賞に出られます。';
+  return `<section><h3>${h.loc ? (mon ? '門別へ移籍' : '南関東へ移籍') : '地方へ転厩'} <span class="small muted" style="letter-spacing:0">${targets.join('・')}</span></h3>
+    <p style="margin:0">${sel} ${what}</p>
+    <p style="margin:6px 0 0">厩舎 ${trSel}</p>
+    <p class="small muted" style="margin:4px 0 0">預託料 週${fee}万円（いまは週${h.loc ? locFee(h) : 14}万円）・輸送費 ${yen(LOC_MOVE.cost)}。厩舎はその場の名簿から選べます（おまかせなら牧場が選ぶ。主戦騎手はその厩舎の騎手）。${note}${h.loc ? '' : '地方から JRA へ戻すには、地方での収得賞金（JRA の数え方）か勝ち数が要ります。'}${!h.loc && a < 4 ? '2・3歳は地方の2歳戦・3歳戦から。' : ''}</p>
+    ${c.ok ? `<p style="margin:6px 0 0"><button class="btn" type="button" data-a="locmove" data-id="${h.id}" data-arm="${esc(at)}への${verb}を確定">${esc(at)}へ${verb}</button></p>` : `<p class="small neg" style="margin:6px 0 0">${esc(c.why)}</p>`}</section>`;
+}
+
+// 市場: 現役馬（中央を出た馬と南関東の馬。core/local.js の actLots）。毎週入れ替わる。地方の始め方では市場の先頭に
+function actView() {
+  const lots = actLots(), at = (S.ui.locAt && S.ui.locAt.act) || (narMode() ? locWantAt(null) : '大井');
+  const sel = `<label class="small muted">行き先 <select data-c="locat" data-id="act" aria-label="買った馬の行き先">${LOC_ALL.map(v => `<option value="${v}"${v === at ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`;
+  const row = h => {
+    const s = H(h.si), m = H(h.da), dmNm = m ? m.nm : h.dam ? h.dam.nm : '—', nar = h.act.src === 'nar';
+    // 入る格と見込み: 地方の馬はその地区のまま、中央の馬は行き先の地区で（門別を地元にした地方の始め方の上場は、門別の格で作ってある）
+    const to = nar ? h.loc.at : at, mon = isMon(to), c = !nar && mon ? locMoveCheck(h, to) : null, g = c ? c.g : h.act.g;
+    const rec = nar ? `${locCircOf(h.loc.at)}（${esc(h.loc.at)}）${h.r.n}戦${h.r.w}勝` : `中央 ${h.r.n}戦${h.r.w}勝・本賞金 ${yen(h.r.e)}${h.act.south === false ? '・南関東には入れない' : ''}`;
+    const lay = absWeek() - h.lastW > 26 ? '・半年以上休み（調教試験のあと）' : '';
+    const gt = mon ? monGradeName(g, monSub(c ? c.pts : h.act.pts, g)) : g === '3' ? '3歳（格付け前）' : locGradeShort(g);
+    return `<li class="mk"><div class="mk-main">
+      <div class="ttl"><button class="linkish" type="button" data-a="actinfo" data-id="${h.id}"><b>${esc(h.nm)}</b></button><span class="small muted">${sexAge(h)} ・ ${esc(h.coat)}</span><span class="chip">${nar ? `${locCircOf(h.loc.at)}の馬` : '中央を出た馬'}</span></div>
+      <span class="mk-ped">父 <b>${esc(s ? s.nm : '—')}</b> × 母 <b>${esc(dmNm)}</b></span>
+      <span class="small muted">${rec} ・ 入る格 <b>${esc(gt)}</b>（見込み ${mark(h.act.seen - actOpp(g, to) - fieldMax(12))}） ・ ${distHint(h.d)}${lay}</span></div>
+      <div class="mk-buy"><b class="price">${yen(h.price)}</b><button class="btn primary sm" type="button" data-a="actbuy" data-id="${h.id}" data-arm="購入を確定" ${S.money < h.price + LOC_MOVE.cost ? 'disabled' : ''}>購入</button></div></li>`;
+  };
+  const monHome = narMode() && isMon(S.home);
+  return `<h2 class="sec">現役馬<small>中央を出た馬と${monHome ? '門別' : '南関東'}の馬。毎週入れ替わります（今週${lots.length}頭）。買うと選んだ地方の場へ移り、最後のレースから半年以内なら来週から走れます（輸送費 ${yen(LOC_MOVE.cost)}${monHome ? '。門別の冬（11月半ば〜4月半ば）は開幕から' : ''}）。値段は楽天のサラブレッドオークションの落札（2026年の中央未勝利の3歳は中央値121万円）に合わせてあります${monHome ? '。南関東に入れない中央の馬は6割ほどの値段です' : ''}。</small></h2>
+    ${sel ? `<div class="filters">${sel}</div>` : ''}
+    <ul class="mk-list">${lots.length ? lots.map(row).join('') : '<li class="muted" style="padding:12px 0">今週の上場はありません。</li>'}</ul>`;
+}
+
+// 地方の始め方で牧場をたたんだ（core/local.js の locMoney）: これまでのまとめ。セーブは残る。週はもう進められない
+function showOver() {
+  const tot = Object.values(S.ys || {}).reduce((a, y) => ({ n: a.n + (y.n || 0), w: a.w + (y.w || 0), e: a.e + (y.e || 0) }), { n: 0, w: 0, e: 0 });
+  // いちばん上の格: 地区ごとの並びで（門別の C3 と南関東の C3 は別）。地元の地区を先に
+  const gl = h => isMon(h.loc.at) ? MON_GRADES : LOC_GRADES, rk = h => gl(h).indexOf(h.loc.g) / gl(h).length;
+  const bh = mine().filter(h => h.loc && gl(h).includes(h.loc.g)).sort((a, b) => rk(a) - rk(b))[0], best = bh ? `${bh.loc.g}（${bh.loc.at}）` : '';
+  const sw = mine().reduce((a, h) => a + ((h.loc && h.loc.sw) || 0), 0);
+  showModal(`<div class="sheet" role="dialog" aria-label="牧場をたたみました">
+    <div class="sheet-head"><div><p class="eyebrow">地方の馬主・牧場</p><h2>${esc(S.farm)}は、牧場をたたみました</h2></div></div>
+    <div class="sheet-body"><p>資金がマイナスのまま1年がたちました（${S.over.y}年）。</p>
+      <p>通算 ${tot.n}戦${tot.w}勝・本賞金 ${yen(tot.e)}${best ? `・いちばん上の格 ${esc(best)}` : ''}${sw ? `・地方重賞 ${sw}勝` : ''}。</p>
+      <p class="small muted">セーブは残ります（見ることはできますが、週はもう進められません）。タイトルの「新しく牧場を開く」から、もう一度始められます。</p></div>
+    <div class="sheet-foot"><span class="spacer"></span><button class="btn" type="button" data-a="close">閉じる</button></div></div>`);
+}

@@ -19,13 +19,22 @@ function rivalView() {
     }).join('')}</ul>`;
   } else if (RG[sel]) {
     // 地方・海外の現役: 所属・厩舎・馬主は地元の人。重賞は交流重賞・海外の格付けレース、地元は地元の重賞
-    const list = rgActive(sel).sort((a, b) => b.r.e - a.r.e);
-    body = `<p class="small muted" style="margin:0 0 6px">交流重賞・海外の大レース（とジャパンCなどの外国馬の枠）は JRA の馬と同じ計算で走り、地元のふだんのレースは週ごとに軽く決めています。最初の世代は2026年に${sel === 'nar' ? '交流重賞を走った実際の地方馬' : '海外の大レースを走った実際の外国馬'}が型です${sel === 'hk' ? '（香港の馬は去勢されていて、引退すると世界を去ります）' : ''}。</p>
+    // 地方は地区（南関東・門別・ほかの地方）で分け、獲得賞金の上位から RV_SHOW 頭ずつ（南関東と門別の名前のある地元の馬は千頭を超える。narrival.js）
+    let list = rgActive(sel), sub = '';
+    if (sel === 'nar') {
+      const ks = [['南関東', '南関東'], ['北海道', '門別'], ['他', 'ほかの地方']], cOf = h => nrCirc(h) || '他', k = ks.some(x => x[0] === S.ui.rvNar) ? S.ui.rvNar : '南関東';
+      sub = `<div class="filters" role="group" aria-label="地区">${ks.map(([v, l]) => `<button class="fchip" type="button" data-a="rvnar" data-v="${v}" aria-pressed="${k === v}">${l}（${list.filter(h => cOf(h) === v).length}頭）</button>`).join('')}</div>`;
+      list = list.filter(h => cOf(h) === k);
+    }
+    list.sort((a, b) => b.r.e - a.r.e);
+    const cap = Math.max(RV_SHOW, S.ui.rvShow || 0), rest = list.length - cap;
+    if (rest > 0) list = list.slice(0, cap);
+    body = `<p class="small muted" style="margin:0 0 6px">交流重賞・海外の大レース（とジャパンCなどの外国馬の枠）は JRA の馬と同じ計算で走り、地元のふだんのレースは、南関東と門別の馬は自分の馬と同じ番組と格付けで走り（自分の馬のいないレースは着順を軽く決めます）、ほかの地方と海外の馬は週ごとに軽く決めています。最初の世代は2026年に${sel === 'nar' ? '交流重賞を走った実際の地方馬' : '海外の大レースを走った実際の外国馬'}が型です${sel === 'hk' ? '（香港の馬は去勢されていて、引退すると世界を去ります）' : ''}。</p>${sub}
       <div class="tbl-wrap"><table class="tb"><thead><tr><th></th><th>馬名</th><th>性齢</th><th>父・母父</th><th>所属・厩舎</th><th>馬主</th><th>戦績</th><th>重賞</th><th>地元の重賞</th><th title="レーティング（ポンド。過去1年に得た最高値）">R</th><th>獲得賞金</th><th>前走</th></tr></thead><tbody>${list.map(h => {
       const s = H(h.si), ds = H((H(h.da) || {}).si), last = h.hist[0], p = rgPeople(h);
       return `<tr><td>${silkSvg(p.ow.silk, 18)}</td><td><button class="linkish" type="button" data-a="horse" data-id="${h.id}"><b>${esc(h.nm)}</b></button>${h.r.g1 ? ` <span class="chip gold">G1 ${h.r.g1}勝</span>` : ''}</td><td>${h.sx === 'F' ? '牝' : h.gel ? 'セ' : '牡'}${ageOf(h)}</td><td>${s ? esc(s.nm) : '—'}<br><small class="muted">母父 ${ds ? esc(ds.nm) : '—'}</small></td>
-        <td class="small">${esc(p.lab)} ${esc(p.tr)}</td><td class="small">${esc(p.ow.nm)}</td><td class="n">${h.r.n}戦${h.r.w}勝</td><td class="n">${h.r.gw || ''}</td><td class="n">${h.lg || ''}</td><td class="n">${rtShort(h)}</td><td class="n">${yen(h.r.e)}</td><td class="small">${last ? `${esc(last[2])} ${posText(last[4])}` : '—'}</td></tr>`;
-    }).join('')}</tbody></table></div>${rgRetired(sel)}`;
+        <td class="small">${esc(p.lab)} ${esc(p.tr)}${nrCirc(h) ? `<br><span class="muted">${esc(nrGradeShort(h))}</span>` : ''}</td><td class="small">${esc(p.ow.nm)}</td><td class="n">${h.r.n}戦${h.r.w}勝</td><td class="n">${h.r.gw || ''}</td><td class="n">${h.lg || ''}</td><td class="n">${rtShort(h)}</td><td class="n">${yen(h.r.e)}</td><td class="small">${last ? `${esc(last[2])} ${posText(last[4])}` : '—'}</td></tr>`;
+    }).join('')}</tbody></table></div>${rest > 0 ? `<p style="margin:6px 0"><button class="btn sm" type="button" data-a="rvmore">さらに${Math.min(RV_SHOW, rest)}頭を見る（あと${rest}頭）</button></p>` : ''}${rgRetired(sel)}`;
   } else {
     const list = sel === 'stud' ? rvAll().filter(h => (h.st === 'stud' || h.st === 'mare') && rgHomeJP(h)) : rvActive().filter(h => String(ageOf(h)) === sel);
     list.sort((a, b) => b.r.e - a.r.e);

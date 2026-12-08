@@ -23,6 +23,13 @@ function silkSvg(sk, size = 28) {
 
 // 格の札。レース（p）か、成績に残した格の文字（「G1」「海外G1」「JpnI」、古いセーブの「海外」）を受け取る
 const gradeBadge = x => {
+  if (x === 'SI' || x === 'SII' || x === 'SIII' || x === 'H1' || x === 'H2' || x === 'H3') return `<span class="gr gs">${x}</span>`;   // 戦績の表の地方の重賞（hist の格。南関東の S、門別の H）
+  if (typeof x === 'string' && TRIP_GRADE[x]) return `<span class="gr gs">${esc(x)}</span>`;   // ほかの地区の地方の重賞の格（遠征。expedition.js）
+  if (x && typeof x === 'object' && x.trip) return `<span class="gr gs">${esc(x.sg)}</span>`;
+  if (x && typeof x === 'object' && x.loc) {   // 地方の地元のレース（重賞・格）。門別の種類は m で始まる（m2n 新馬・m2a と m2m 未勝利・mC4 など）
+    const k = (x.lk || '').replace(/^m(?=[23ABC])/, '');
+    return x.sg ? `<span class="gr gs">${esc(x.sg)}</span>` : `<span class="gr gc">${esc(k === '2n' ? '新馬' : k === '2a' || k === '2m' || k === '3m' ? '未勝利' : /^[23]/.test(k) ? x.age + '歳' : k.replace(/s$/, ''))}</span>`;
+  }
   const t = x && typeof x === 'object' ? (x.g ? gradeText(x) : '') : x === '海外' ? '海外G1' : x ? gradeLabel(x) : '';
   if (!t) return `<span class="gr gc">${x && typeof x === 'object' && x.cls === 'op' ? 'OP' : '条件'}</span>`;   // オープン特別は「OP」
   const cls = t.startsWith('海外') ? 'gx' : /^(G1|JpnI)$/.test(t) ? 'g1' : /^(G2|JpnII)$/.test(t) ? 'g2' : /^(G3|JpnIII)$/.test(t) ? 'g3' : t === 'L' ? 'gl' : 'gx';

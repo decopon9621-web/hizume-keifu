@@ -34,6 +34,7 @@ function ageAllowance(age, p) {
 
 // 規定の斤量（加増・ハンデを除く）。2歳戦・3歳戦は馬齢重量、ほかは基礎重量から牝馬と年齢の減量を引く
 function stdWeight(sx, age, p) {
+  if (p.loc) return locWeight(sx, age, p);   // 南関東の地元のレース（定量。local.js）
   const F = sx === 'F';
   if (p.abroad && OVS_WT[p.nm]) {   // 海外の大レースは現地の条件（js/data/raceday.js の OVS_WT）。表にない年齢（出られない年齢の見込みなど）は JRA の規則
     const [u, old, y3, fa, y2] = OVS_WT[p.nm], kg = v => u === 'lb' ? v * 0.4536 : v, v = age === 2 ? y2 : age === 3 && y3 != null ? y3 : old;
@@ -120,14 +121,19 @@ function wakuOf(no, N) {
   return 8;
 }
 const gateKey = p => `${p.venue} ${p.sf}${p.dist}${p.lay === '内' ? '' : p.lay || ''}`;
-// コースの内外の偏り b（＋なら内有利）と、年ごとの揺らぎ
+// 地方のダートの場の、その開催日の内ラチ沿いの砂の深さの揺らぎ（標準正規。＋で深い日）。場と日で決まり、乱数を引かない（映像の内の空け方も同じ値）
+const railOf = p => p && p.sf === 'ダ' ? DIRT_RAIL[p.venue] || null : null;
+const railDay = (p, y = S.year) => railOf(p) ? seedN('rail', y, p.venue, p.md || '') : 0;
+// コースの内外の偏り b（＋なら内有利）と、年ごとの揺らぎ。内ラチ沿いの砂が深い場（DIRT_RAIL）は、場の値と開催日ごとの揺らぎ
 function gateB(p) {
-  const k = gateKey(p);
+  const k = gateKey(p), R = railOf(p);
   let b = GATE_B[k];
   if (b === undefined && p.venue === '阪神' && p.sf === '芝' && p.lay !== '外') b = HANSHIN_INNER_B;
-  if (b === undefined) b = p.sf === '芝' ? GATE_B_TURF : GATE_B_DIRT;
-  return b + GATE_ETA * seedN('gate', S.year, k);
+  if (b === undefined) b = p.sf === '芝' ? GATE_B_TURF : R ? R.b : GATE_B_DIRT;
+  return b + GATE_ETA * seedN('gate', S.year, k) - (R ? R.xi * railDay(p) : 0);
 }
+// 映像で内ラチから空ける幅（m）。深い日ほど広く、浅い日でもふだんの4割は空ける（佐賀のように内をわざと深くしてある場がある）
+const railOff = (p, y) => { const R = railOf(p); return R ? Math.max(0.4 * R.off, R.off * (1 + 0.5 * railDay(p, y))) : 0; };
 const gateF = (p, N) => p.sf !== '芝' || p.lay === '直' ? 1 : clamp((N - 7) / 10, 0, 1);
 
 // ======== 芝の傷み ========
@@ -193,7 +199,8 @@ function ensureWeather() {
   // 保存のあとに引いた（読み込んだ古いセーブ・新しいゲームの最初の週）: 変わったと覚え、次の保存か、閉じる・隠れるときに書く（save.js の saveMark）
   if (typeof saveMark === 'function') saveMark();
 }
-const dayOf = p => { ensureWeather(); return (S.wx && S.wx.days[p.venue + '|' + p.md]) || { rain: 0, r0: 0, sky: '晴', prob: 0, T: 0, D: 0 }; };
+// 南関東の地元の日（交流重賞のない日）は、その週に走らせたときの天気（local.js の locWeather。S.loc.wx）
+const dayOf = p => { ensureWeather(); const k = p.venue + '|' + p.md; return (S.wx && S.wx.days[k]) || (S.loc && S.loc.wx && S.loc.wx[k]) || { rain: 0, r0: 0, sky: '晴', prob: 0, T: 0, D: 0 }; };
 const goingIndex = g => g < 1 ? 0 : g < 2 ? 1 : g < 3 ? 2 : 3;
 // そのレース（R）の時点の含水。雨は降り始めから最終Rまで少しずつ足す
 function moistAt(p, sf = p.sf, r = p.r || 11) {

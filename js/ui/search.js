@@ -64,7 +64,7 @@ function fillRivals(det) {
 }
 
 function searchView() {
-  const f = rsOf(); if (f.hid && !S.horses[f.hid]) f.hid = '';
+  const f = rsOf(); if (f.hid && (!S.horses[f.hid] || S.horses[f.hid].loc)) f.hid = '';   // 南関東へ移した馬は JRA のレースを探さない
   const h = f.hid ? S.horses[f.hid] : null, all = raceSearch(f), shown = all.slice(0, f.n);
   const vmax = h ? Math.max(0, ...shown.filter(x => x.a >= 2 && canEnter(h, x.p, x.a)).map(x => rsValue(h, x).v)) : 0;
   return `<div class="race-top"><h2 class="sec">レースを探す<small>今週から1年先までの番組から。馬を選ぶと、出られるか・見込み・出られる見込みと、今の予定（前後の間隔・疲労）とのつながりが出ます</small></h2></div>

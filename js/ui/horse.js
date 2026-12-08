@@ -41,6 +41,13 @@ function jockeyPick(h) {
 // 調教師・騎手・馬主・馬体重の行（自分の現役馬・育成馬）
 function stableFacts(h, owned) {
   if (!owned || (h.st !== 'train' && h.st !== 'young')) return h.bwL ? [['馬体重', `${h.bwL}kg（最後のレース）`]] : [];
+  if (h.loc && h.st === 'train') return [['馬主', esc(S.farm)], ['生産者', h.home ? `${esc(S.farm)}（自家生産）` : esc(bdOf(h).nm)], ...locFacts(h)];   // 南関東の所属（ui/local.js）
+  // 地方の始め方の育成馬: 2歳の1月に、選んだ競馬場（南関東4場か門別。core/local.js の locWantAt）の厩舎へ（JRA の調教師は選ばない。season.js の newYear）
+  if (narMode() && h.st === 'young') {
+    const at = locWantAt(h), atSel = `<select data-c="lat" data-id="${h.id}" aria-label="預ける競馬場">${LOC_ALL.map(v => `<option value="${v}"${v === at ? ' selected' : ''}>${v}</option>`).join('')}</select>`;
+    return [['馬主', esc(S.farm)], ['生産者', h.home ? `${esc(S.farm)}（自家生産）` : esc(bdOf(h).nm)], ['預ける競馬場', atSel],
+      ['調教師', `${locTrainerSelect(h, at, locTrainerOf(at, h.ltr) ? h.ltr : null, true)}<br><span class="small muted">2歳の1月に${esc(at)}のこの厩舎に入ります。主戦騎手はその厩舎の騎手</span>`]];
+  }
   const out = [['調教師', trainerSelect(h)], ['馬主', esc(S.farm)], ['生産者', h.home ? `${esc(S.farm)}（自家生産）` : esc(bdOf(h).nm)]];
   if (h.st === 'train') {
     out.push(['騎手', jockeyPick(h)], ['馬体重', h.bwL ? `${h.bwL}kg（前走）` : `${round2(bwBase(h) - bwDeficit(h.sx, ageOf(h), S.month))}kg前後（見込み）`]);
@@ -74,7 +81,8 @@ function horseSheet(h) {
   const realStock = h.real && !owned;
   // 現役のライバル: 走りぶりで分かること（戦績・脚質・馬体重）と、血統・厩舎・馬主を見せる（能力や隠れた性質は見せない）
   const racer = !owned && !h.real && h.st === 'train' && rvGet(h.id) === h;
-  const hidden = h.mk || h.st === 'young';
+  const lot = !owned && !!h.act;   // 現役馬の市場の上場馬（core/local.js の actLots）: 能力は見せず、市場の見込みを見せる
+  const hidden = h.mk || h.st === 'young' || lot;
   const pv = preview(h.si, h.da), sire = H(h.si), dam = H(h.da), ds = dam ? H(dam.si) : h.dam ? H(h.dam.si) : null, fam = familyOf(h);
   const a = ageOf(h);
   const out = h.real && (h.era || h.stand) && h.stock === 'sire' && studOut(h).y <= S.year ? studOut(h) : null;   // 種付けをやめた2026年の種牡馬（供用中の名馬も）
@@ -85,7 +93,7 @@ function horseSheet(h) {
   // 市場の若駒は名簿（H）にいないので、父系は父から引く
   const blood = [['父', sire ? esc(sire.nm) : '—'], ['母', dam ? esc(dam.nm) : h.dam ? esc(h.dam.nm) : '—'], ['母父', ds ? esc(ds.nm) : '—'], ['父系', esc(lineName(lineOf(H(h.id) ? h.id : h.si)))], ['牝系', fam ? `${esc(fam.nm)}の一族` : '—']];
   // 地方・海外の馬（world.js）は地元の所属・厩舎・馬主・主戦騎手
-  const stable = !racer ? [] : h.rg ? (p => [['所属', `${esc(RG[h.rg].nm)}・${esc(p.lab)}`], ['厩舎', esc(p.tr)], ['馬主', esc(p.ow.nm)], ['主戦', esc(p.jk)]])(rgPeople(h))
+  const stable = !racer ? [] : h.rg ? (p => [['所属', `${esc(RG[h.rg].nm)}・${esc(p.lab)}`], ['厩舎', esc(p.tr)], ['馬主', esc(p.ow.nm)], ['主戦', esc(p.jk)], ...(h.st === 'train' && nrGradeText(h) ? [['格付け', esc(nrGradeText(h))]] : [])])(rgPeople(h))
     : [['厩舎', (t => `${t.blk} ${esc(t.nm)}${(s => s ? `<br><span class="small muted">${esc(s)}</span>` : '')(trBrief(t))}`)(rvTrainer(h))], ['馬主', esc(ownerOf(h).nm)], ['生産者', esc(bdOf(h).nm)]];
   const facts = racer ? [...blood, ...stable, ['脚質', h.plan || styleOf(h)], ['レーティング', rtFact(h)], ...(h.bwL ? [['馬体重', `${h.bwL}kg（前走）`]] : []), ...(h.tdn ? [['脚元', `屈腱炎${h.tdn}回`]] : [])] : [
     ...blood, ['距離', hidden ? distHint(h.d) : distRange(h.d)], ['馬場', surfStr(h.t)], ['成長型', growthName(h.gr)],
@@ -96,19 +104,22 @@ function horseSheet(h) {
   ];
   let stats;
   if (racer) stats = '';
+  else if (lot) stats = `<section><h3>市場の見込み</h3><p style="margin:0">${mark(h.act.seen - actOpp(h.act.g, h.act.src === 'nar' ? h.loc.at : narMode() ? S.home : '大井') - fieldMax(12))} ・ 値段 ${yen(h.price)}</p><p class="small muted" style="margin:0">能力の詳細は、買って厩舎に入ってから分かります。見込みは、入る格の相手と比べた市場の見立て（外れることもあります）。</p></section>`;
   else if (hidden) stats = `<section><h3>牧場長の見立て <span class="stars">${stars(h.ev)}</span></h3><p class="comment"><b>コメント</b>${esc(farmComment(h))}</p><p class="small muted" style="margin:0">能力の詳細は入厩（2歳）してから分かります。</p></section>`;
   else stats = `<section><h3>能力 ${h.st === 'train' ? `<span class="small muted" style="letter-spacing:0">濃い色が現在、薄い色が素質（成長 ${Math.round(curMul(h) * 100)}%）</span>` : ''}</h3>${statBlock(h, h.st === 'train' ? curMul(h) : 0)}${h.f && h.f.length ? `<div class="titles">${factorChips(h)}</div>` : ''}</section>`;
   let career = '';
   // 自分の現役馬: 調教師の予定と登録（今週から先）
-  if (owned && h.st === 'train') career += `<section><h3>ローテーション <span class="small muted" style="letter-spacing:0">${rotLocked(h) ? '自分で決めた登録' : '調教師の予定と登録'}</span></h3>${rotModeSeg(h)}${rotList(h)}<p style="margin:6px 0 0"><button class="btn sm" type="button" data-a="rsfor" data-id="${h.id}">この馬のレースを探す</button></p>
+  if (owned && h.st === 'train' && h.loc) career += locCareer(h) + locMoveView(h) + jraMoveView(h);   // 地方の所属と、門別 ⇄ 南関東の移籍（ui/local.js）・JRA へ移籍（ui/locjra.js）
+  else if (owned && h.st === 'train') career += locMoveView(h) + `<section><h3>ローテーション <span class="small muted" style="letter-spacing:0">${rotLocked(h) ? '自分で決めた登録' : '調教師の予定と登録'}</span></h3>${rotModeSeg(h)}${rotList(h)}<p style="margin:6px 0 0"><button class="btn sm" type="button" data-a="rsfor" data-id="${h.id}">この馬のレースを探す</button></p>
     <p class="small muted" style="margin:4px 0 0">今週のレースは「出走」タブで、先のレースは年間番組表の馬の名前のボタンで登録できます。×で予定から外すと、その週は休ませて組み直します。</p></section>`;
+  if (h.lhist && !h.loc) career += lhistView(h);   // 地方から JRA へ移った馬の地方の成績（ui/locjra.js）
   if (realStock || (h.real && h.note)) career = `<section><h3>プロフィール</h3><p style="margin:0">${esc(h.note || '')}</p>${h.ovs ? `<p class="small muted" style="margin:0">${esc(h.ovs.ctry)}で供用 ・ 種付け料 ${ovsFeeText(h)}（いまの為替で${yen(feeNow(h))}）${ovsBreedable(h) ? ` ・ 牝馬を送る費用 ${yen(ovsTrip(h))}` : ' ・ 南半球の時期の種付けのため、付けられません'}</p>` : ''}${h.fee && !h.ovs ? `<p class="small muted" style="margin:0">種付け料 ${yen(feeNow(h))}${feeNow(h) !== h.fee0 && h.era ? `（2026年は${yen(h.fee0)}）` : ''}</p>` : ''}</section>`;
   if (racer && !h.r.n) career = '<section><h3>競走成績</h3><p class="small muted" style="margin:0">まだ出走していません。</p></section>';
   if (h.r && h.r.n) {
     // ライバルは、記録を残す前のレース（ゲームを始める前の戦績など）が表にないことがある
     const gap = h.st !== 'past' && (rvGet(h.id) === h || (S.ext && S.ext[h.id] === h) || h.wasRival) ? h.r.n - h.hist.length : 0;
     career += `<section><h3>競走成績</h3><p style="margin:0">${h.r.n}戦${h.r.w}勝 <span class="rec">［${recStr(h)}］</span> ・ 獲得賞金（本賞金）${yen(h.r.e)}${h.r.sk ? ` ・ 収得賞金 ${yen(h.r.sk)}` : ''}${h.r.gw ? ` ・ 重賞${h.r.gw}勝` : ''}${h.lg ? ` ・ 地元の重賞${h.lg}勝` : ''}</p>
-      ${(h.titles || []).length ? `<div class="titles">${h.titles.map(t => `<span class="chip gold">${esc(t)}</span>`).join('')}</div>` : ''}${gap > 0 ? `<p class="small muted" style="margin:0">${h.rg ? `表は交流重賞・海外の大レースと地元の重賞だけです。ほかの${gap}戦は地元のふだんのレースと、ゲームを始める前の戦績です。` : `表にない${gap}戦は、記録を残す前のレースです（ゲームを始める前の戦績など）。`}</p>` : ''}
+      ${(h.titles || []).length ? `<div class="titles">${h.titles.map(t => `<span class="chip gold">${esc(t)}</span>`).join('')}</div>` : ''}${typeof nlAwChips === 'function' ? nlAwChips(h) : ''}${gap > 0 ? `<p class="small muted" style="margin:0">${h.rg ? `表は交流重賞・海外の大レースと地元の重賞${nrCirc(h) ? `、地元のふだんのレースの直近${NRV.hist}走` : ''}だけです。ほかの${gap}戦は地元のふだんのレースと、ゲームを始める前の戦績です。` : `表にない${gap}戦は、記録を残す前のレースです（ゲームを始める前の戦績など）。`}</p>` : ''}
       <div class="tbl-wrap"><table class="tb"><thead><tr><th>年月</th><th>場</th><th>レース</th><th>着順</th><th>人気</th><th>騎手</th><th>斤量</th><th>馬体重</th><th>コース・馬場</th><th>タイム</th><th>指数</th><th title="そのレースのレーティング（ポンド）">R</th><th>着差</th><th>上がり</th></tr></thead><tbody>${h.hist.map(e => { const [y, m, nm, g, pos, n, pop, kg, no, gd, tm, up, cs, mg, jk, bw, bwd, fu] = e; return `<tr><td class="n">${y}.${String(m).padStart(2, '0')}</td><td>${esc(histVenue(e)) || '—'}</td><td>${g ? gradeBadge(g) + ' ' : ''}${esc(nm)}</td><td class="n ${pos === 1 ? 'p1' : ''}">${posText(pos)}/${n}頭${fu ? ' <small class="muted">不利</small>' : ''}</td><td class="n">${pop}番人気</td><td>${jk ? esc(jk) : '—'}</td><td class="n">${kg ? kg + 'kg' : '—'}</td><td class="n">${bw ? bwText(bw, bwd) : '—'}</td><td>${cs ? esc(cs) + ' ' : ''}${gd || '—'}</td><td class="n">${tm ? fmtTime(tm) : '—'}</td><td class="n">${tiCell(e[20], e[21])}</td><td class="n">${e[22] ?? ''}</td><td>${mg? esc(mg) : pos === 1 && tm ? '—' : ''}</td><td class="n">${up ? up.toFixed(1) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="small muted" style="margin:4px 0 0">指数はタイム指数（走破タイムから、コース・距離・馬場・季節の分を引いて能力の点数に直したもの）。判定はそのクラスの勝ち馬の水準と比べた「優秀・速い・平凡・遅い」です。R はそのレースのレーティング（ポンド。オープン・重賞の4着まで、GⅠは全着順に付きます）。</p></section>`;
     // レース後のコメント（自分の馬の最近のレース。戦績の19番目 [騎手, 調教師, 調教師の名前]）
@@ -145,7 +156,7 @@ function horseSheet(h) {
   else if (h.st === 'mare' && (saleLots().includes(h) || rvGet(h.id) === h)) { const imp = importCost(h), p = salePrice(h) + imp; acts = `<button class="btn primary" type="button" data-a="buySale" data-id="${h.id}" data-arm="購入を確定" ${S.money < p ? 'disabled' : ''}>${yen(p)}で${imp ? '輸入して' : ''}迎える</button>${imp ? `<span class="small muted">（うち輸入の費用 ${yen(imp)}）</span>` : ''}`; }
   const rename = owned && !h.real ? `<div class="rename"><label class="small muted" for="rn-${h.id}">馬名</label><input id="rn-${h.id}" value="${esc(h.nm)}" maxlength="12"><button class="btn sm" type="button" data-a="rename" data-id="${h.id}">名前を変更</button></div>` : '';
   return `<div class="sheet" data-back data-hid="${h.id}" role="dialog" aria-label="${esc(h.nm)}">
-    <div class="sheet-head"><div style="min-width:0"><p class="eyebrow">${owned ? (h.st === 'train' ? `競走馬 ・ ${CLS[horseClass(h)].nm}` : h.st === 'young' ? '育成馬' : h.st === 'mare' ? '繁殖牝馬' : '種牡馬') : racer ? `ライバル ・ ${CLS[horseClass(h)].nm}` : h.mk ? 'セリ上場馬' : h.stock === 'sire' ? '種牡馬' : h.stock === 'mare' ? (rvGet(h.id) === h && h.st === 'mare' ? '名牝 ・ ライバルの繁殖牝馬' : '名牝') : h.sale === 1 ? '繁殖牝馬セールの上場馬' : h.st === 'stud' ? 'ライバルの種牡馬' : h.st === 'mare' ? 'ライバルの繁殖牝馬' : h.st === 'past' ? '世界を去ったライバル' : '血統'}</p>
+    <div class="sheet-head"><div style="min-width:0"><p class="eyebrow">${owned ? (h.st === 'train' ? `競走馬 ・ ${h.loc ? `${esc(h.loc.at)}所属 ・ ${esc(locGradeText(h))}` : CLS[horseClass(h)].nm}` : h.st === 'young' ? '育成馬' : h.st === 'mare' ? '繁殖牝馬' : '種牡馬') : racer ? `ライバル ・ ${CLS[horseClass(h)].nm}` : h.mk ? 'セリ上場馬' : h.stock === 'sire' ? '種牡馬' : h.stock === 'mare' ? (rvGet(h.id) === h && h.st === 'mare' ? '名牝 ・ ライバルの繁殖牝馬' : '名牝') : h.sale === 1 ? '繁殖牝馬セールの上場馬' : h.st === 'stud' ? 'ライバルの種牡馬' : h.st === 'mare' ? 'ライバルの繁殖牝馬' : h.st === 'past' ? '世界を去ったライバル' : '血統'}</p>
       <h2>${coatDot(h)}${esc(h.nm)}${h.r && h.r.g1 ? `<span class="g1n">G1 ${h.r.g1}勝</span>` : ''}</h2><p class="sub">${sub}${isInj(h) ? ' ・ <span class="neg">故障療養中</span>' : ''}${!owned && h.sold && SALE_BY[h.sold[0]] ? ` ・ <span class="chip gold">${h.sold[1]}年の${esc(SALE_BY[h.sold[0]].nm)}であなたが売った馬（${yen(h.sold[2])}）</span>` : ''}${owned ? consChip(h) : ''}</p></div>
       <button class="x-btn" type="button" data-a="close" aria-label="閉じる">×</button></div>
     <div class="sheet-body">

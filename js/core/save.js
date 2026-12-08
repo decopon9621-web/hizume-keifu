@@ -4,13 +4,28 @@
 // ---- 形の版と保存の場所 ----
 // SAVE_FMT: 保存の形の版（見出しの fmt）。2: 自分のセーブとライバルを1つの組にして書く（このブラウザは LS2、claude.ai は CLOUD2）。
 // 1: 前の形（自分のセーブとライバルを別々に書いていた。このブラウザの LS_KEY・LS_RV、claude.ai の save・rivals）。読むだけで、新しい形に書けたら消す。
-// fmt がこれより大きいセーブは、新しい版のゲームが書いたもの: 読み込まず、その場所には書かない（古いタブや古い版が新しいセーブを上書きしないように）
-const SAVE_FMT = 2;
+// fmt がこれより大きいセーブは、新しい版のゲームが書いたもの: 読み込まず、その場所には書かない（古いタブや古い版が新しいセーブを上書きしないように）。
+// 3: ライバルの組の全部の文書の戦績を列の形で書く（rvHistOut。2026年12月、JRA の1世代を1000頭にしたとき）。前の版のゲームが読むと戦績が消えるので、版を上げて読ませない
+const SAVE_FMT = 3;
 const LS_KEY = 'hizume-keifu-save-v1', LS_RV = 'hizume-keifu-rivals-v1';
 // full: 組の全部（自分のセーブとライバルの全部。縮めて書く）。save: 自分のセーブとライバルの差分（full からの。縮めずにすぐ書く）。
 // tip: いちばん新しく書いた版の at と、含んでいる claude.ai の版（base）。別のタブが書いたかを見分ける小さな項目
 const LS2 = { full: 'hizume-keifu-full-v2', save: 'hizume-keifu-save-v2', tip: 'hizume-keifu-tip-v2' };
 const CLOUD2 = { full: 'full2', save: 'sv2' }, CLOUD1 = ['save', 'rivals'];
+// 保存の組（SLOT）: 中央のゲーム（jra）と地方の始め方のゲーム（nar。S.mode 'nar'）は、別の置き場所に書く（片方を始めても、もう片方は消えない）。
+// LS2・CLOUD2 の名前を組ごとに入れ替える（slotSet）。前の形（LS_KEY・LS_RV・claude.ai の save・rivals）は中央の組だけ。前の版のゲームは中央の組しか見ない。
+// 最後に遊んだ組を LS_SLOT に覚え、タイトルはその組を開く（タイトルで切り替えられる）
+const SLOTS = {
+  jra: { ls: { ...LS2 }, cloud: { ...CLOUD2 }, nm: '中央' },
+  nar: { ls: { full: 'hizume-keifu-full-nar', save: 'hizume-keifu-save-nar', tip: 'hizume-keifu-tip-nar' }, cloud: { full: 'full2n', save: 'sv2n' }, nm: '地方' },
+};
+const LS_SLOT = 'hizume-keifu-slot';
+let SLOT = 'jra';
+const slotOf = s => s && s.mode === 'nar' ? 'nar' : 'jra';
+function slotSet(sl) {
+  SLOT = SLOTS[sl] ? sl : 'jra'; Object.assign(LS2, SLOTS[SLOT].ls); Object.assign(CLOUD2, SLOTS[SLOT].cloud);
+  try { localStorage.setItem(LS_SLOT, SLOT); } catch (e) { /* storage unavailable */ }
+}
 
 // gen: やり直すたびに増やす（書いている途中の保存が、やり直しのあとに書かないように）。
 // lock.save: claude.ai に書かない理由（LOCK_MSG）。lock.local: このブラウザに書かない理由（新しい版のセーブがある）。
@@ -184,14 +199,15 @@ function prune() {
   // ライバルの控え（S.ext）は、自分の馬・市場・セールの上場馬の血統（父母をたどる。受胎の相手も）にいる分だけ残す
   const refs = rvLineIds([...mine(), ...S.market, ...saleLots(), ...(S.mareSale ? S.mareSale.lots : [])]);   // 終わったセールの上場馬も（次のセールまで残す）
   for (const id in S.ext || {}) if (!refs.has(id)) delete S.ext[id];
-  const { rv, rvPlan, ...own } = S;
+  // 大きさには、その週だけの市場の上場馬（S.market。キーンランド9月なら約280頭・約0.2MB）を数えない（セールの週だけの重さで、引退馬を消したり戦績を削ったりしないように。消したものは戻らない）
+  const { rv, rvPlan, market, ...own } = S;
   if (docBytes({ data: JSON.stringify(own) }) < OWN_MAX) return;
   // 消さない馬: 自分の馬・ライバル（自家の種牡馬の仔がいる）・市場・セール・控えの血統にいる馬
   const parents = rvLineIds([...mine(), ...rvAll(), ...S.market, ...saleLots(), ...Object.values(S.ext || {}), ...herdPendRoots()]);   // 世代になっていない群れの仔の父母も（herd.js）
   for (const h of mine()) if (h.st === 'gone' && !h.r.g1 && !parents.has(h.id) && !S.lines[h.id]) delete S.horses[h.id];
   // それでも大きければ、牧場を離れた馬の戦績を少しずつ軽くする（先にレース後のコメント、次に古い戦績。新しい戦績から残す）。
   // 現役・繁殖・種牡馬の馬の戦績は削らない
-  const big = () => { const { rv: _rv, rvPlan: _p, ...o } = S; return docBytes({ data: JSON.stringify(o) }) >= OWN_MAX; };
+  const big = () => { const { rv: _rv, rvPlan: _p, market: _m, ...o } = S; return docBytes({ data: JSON.stringify(o) }) >= OWN_MAX; };
   const gone = mine().filter(h => h.st === 'gone');
   if (!big()) return;
   for (const h of gone) for (const e of h.hist) if (e[18]) e[18] = null;
@@ -216,7 +232,7 @@ function migrateCodes(to = silkCodes()) {
 // 成績・リーディングの行は詰めた形で書く（leading.js の ldPack。読み込みの migrate で戻す）。番号の表（codes）も入れる
 function packSave() {
   prune(); const { rv, ...rest } = S; if (rv) rest.rvKey = rv.key; Object.assign(rest, ldPack(S)); rest.codes = { silk: silkCodes() };
-  return { v: 1, fmt: SAVE_FMT, at: nextAt(), base: store.baseAt, label: `${S.farm}・${S.year}年${weekLabel()}`, data: JSON.stringify(rest) };
+  return { v: 1, fmt: SAVE_FMT, at: nextAt(), base: store.baseAt, label: `${S.farm}${S.mode === 'nar' ? `（地方）` : ''}・${S.year}年${weekLabel()}`, data: JSON.stringify(rest) };
 }
 // ライバルの保存の形（v2）: 1頭を決まった順の配列にする（鍵の名前を毎回書かない）。並びと番号の表は保存に書いておく。
 // 繁殖の価値 bv は g から、gy は by から作り直せるので持たない。よく出る文字列は番号にする。表にない鍵は最後の欄にまとめる。
@@ -224,18 +240,18 @@ function packSave() {
 const RV_KEYS = ['id', 'nm', 'sx', 'by', 'si', 'g', 'd', 't', 'gr', 'tm', 'hl', 'mud', 'plan', 'xp', 'st', 'fat', 'r', 'hist', 'gwH', 'block', 'skT', 'skLog', 'lastW', 'lastPos', 'hr', 'gel', 'rights', 'injW', 'titles', 'retY', 'gy', 'da', 'tr', 'bwL', 'bwV', 'dam', 'coat', 'ow', 'rdy'];
 const REC_KEYS = [...new Set([...Object.keys(emptyRec()), 'sk'])];
 const HIST_STR = new Set([2, 3, 9, 12, 13, 14, 17, 19]);   // 19: 競馬場
-function packRv(h, str) {
-  const a = RV_KEYS.map(k => {
-    const v = h[k];
-    if (k === 'r') return REC_KEYS.map(q => v[q] || 0);
-    if (k === 'gy') return v === h.by ? null : v ?? null;
-    if (k === 'dam') return v ? packDam(v) : null;
-    if (k === 'hist' && v && str) return v.map(e => e.map((x, j) => typeof x === 'string' && HIST_STR.has(j) ? str(x) : x));
-    if (RV_CODE[k] && RV_CODE[k].includes(v)) return RV_CODE[k].indexOf(v);
-    return v ?? null;
-  });
+const RV_KEY_SET = new Set(RV_KEYS);
+const packHist = (v, str) => v.map(e => e.map((x, j) => typeof x === 'string' && HIST_STR.has(j) ? str(x) : x));
+// hist: 詰めた戦績を渡すとき（rvSnap の覚え。同じ戦績を毎週詰め直さない）
+function packRv(h, str, hist = null) {
+  const a = new Array(RV_KEYS.length);
+  for (let i = 0; i < RV_KEYS.length; i++) {
+    const k = RV_KEYS[i], v = h[k], c = RV_CODE[k];
+    a[i] = k === 'r' ? REC_KEYS.map(q => v[q] || 0) : k === 'gy' ? (v === h.by ? null : v ?? null) : k === 'dam' ? (v ? packDam(v) : null)
+      : k === 'hist' && v && str ? hist || packHist(v, str) : c && c.includes(v) ? c.indexOf(v) : v ?? null;
+  }
   const ex = {}; let n = 0;
-  for (const k in h) if (!RV_KEYS.includes(k) && k !== 'bv' && k !== 'bvk' && h[k] !== undefined) { ex[k] = h[k]; n++; }
+  for (const k in h) if (!RV_KEY_SET.has(k) && k !== 'bv' && k !== 'bvk' && h[k] !== undefined) { ex[k] = h[k]; n++; }   // 前は RV_KEYS.includes で、1頭ごとに鍵の数の2乗を見ていた（1世代1000頭の10年で1回 約60ms）
   if (n) a.push(ex);
   while (a.length && a[a.length - 1] === null) a.pop();
   return a;
@@ -257,24 +273,70 @@ function unpackRv(a, keys, rk, strs, codes = RV_CODE_V1) {
 }
 // ライバルの保存（セーブファイルとテスト）。saveAt: 同じときに書いた自分のセーブの at、wk: その時点の週
 const docBytes = o => new TextEncoder().encode(JSON.stringify(o)).length;
-const rvMeta = () => ({ nid: S.rv.nid, hall: S.rv.hall, hallN: S.rv.hallN ?? S.rv.hall.length, near: S.rv.near || [], key: S.rv.key, pc: S.rv.pc, pend: S.rv.pend, lv: S.rv.lv, hr: S.rv.hr, mo: S.rv.mo, sx: S.rv.sx });   // sx: 世代を牡牝それぞれの順位に直した印（rivals.js の rvResex）
+const rvMeta = () => ({ nid: S.rv.nid, hall: S.rv.hall, hallN: S.rv.hallN ?? S.rv.hall.length, near: S.rv.near || [], key: S.rv.key, pc: S.rv.pc, pend: S.rv.pend, lv: S.rv.lv, hr: S.rv.hr, mo: S.rv.mo, sx: S.rv.sx, rpc: S.rv.rpc, yd: S.rv.yd });   // yd: 2歳の世代の型の適距離と芝の収得賞金を直した印（rivals.js の rvYoungFix）、sx: 世代を牡牝それぞれの順位に直した印（rivals.js の rvResex）、rpc: 地域の1世代の頭数（world.js の rgTopUp）
 // noHist: 引退した馬の戦績を持たない軽い形（前の版のこのブラウザの写しにあった形。いまは書かない。テスト用）
 function packRivals(saveAt = null, noHist = false) {
   if (!S || !S.rv) return null;
   const strs = [], ix = new Map(), str = s => { let i = ix.get(s); if (i === undefined) { i = strs.length; strs.push(s); ix.set(s, i); } return i; };
   const rows = Object.values(S.rv.list).map(h => packRv(noHist && h.st !== 'train' ? { ...h, hist: [] } : h, str));
   return { v: 2, at: Date.now(), saveAt, wk: absWeek(), key: S.rv.key, ...(noHist ? { noHist: true } : {}),
-    data: JSON.stringify({ ...rvMeta(), keys: RV_KEYS, rk: REC_KEYS, codes: RV_CODE, strs, rows }) };
+    data: JSON.stringify(rvHistOut({ ...rvMeta(), keys: RV_KEYS, rk: REC_KEYS, codes: RV_CODE, strs, rows })) };
 }
+// ---- 組の全部の文書の戦績を列の形で書く（SAVE_FMT 3） ----
+// 文書の大きさのほとんどは戦績（1世代1000頭の10年の世界で、縮めた写し 336万字のうち約200万字）。1行ずつ（23欄の配列を馬ごとに）書くと、gzip が同じ欄どうしを
+// うまく縮められない。そこで、戦績の全部を1つの並びにして（行の順・馬の中の順）、欄ごとの列にし（hx.c）、レースで決まる欄（年・月・レース名・格・頭数・馬場・コース・競馬場・
+// タイム指数の基準）と行の長さは、レースの表（hx.rt。欄ごとの列、hx.rl は長さ）の番号（hx.r。前の行との差）にする。行ごとの戦績の数は hx.n（戦績の欄がない行は −1）。
+// 1世代1000頭の10年の世界で、縮めた写しが 336万字 → 244万字（列だけで 257万字）。差分（rvSnap の delta）と、読み込んだあとの行は前と同じ1行ずつの形
+const HX_RACE = [0, 1, 2, 3, 5, 9, 12, 19, 21], HX_RUN = [4, 6, 7, 8, 10, 11, 13, 14, 15, 16, 17, 18, 20, 22];
+function rvHistOut(d) {
+  const I = d.keys.indexOf('hist'); if (I < 0) return d;
+  if (d.rows.some(a => Array.isArray(a[I]) && a[I].some(e => !Array.isArray(e) || e.length > 23))) return d;   // 思っていない形の戦績があれば、前の形のまま
+  const rows = new Array(d.rows.length), n = new Array(d.rows.length), rt = HX_RACE.map(() => []), rl = [], rix = new Map(), r = [], c = HX_RUN.map(() => []);
+  let prev = 0;
+  d.rows.forEach((a, i) => {
+    const hs = a.length > I && Array.isArray(a[I]) ? a[I] : null;
+    if (!hs) { rows[i] = a; n[i] = -1; return; }
+    const b = a.slice(); b[I] = null; rows[i] = b; n[i] = hs.length;
+    for (const e of hs) {
+      const rk = HX_RACE.map(j => e[j] ?? null), key = e.length + JSON.stringify(rk);
+      let k = rix.get(key);
+      if (k === undefined) { k = rl.length; rix.set(key, k); rl.push(e.length); rk.forEach((v, t) => rt[t].push(v)); }
+      r.push(k - prev); prev = k;
+      HX_RUN.forEach((j, t) => c[t].push(e[j] ?? null));
+    }
+  });
+  return { ...d, rows, hx: { n, rt, rl, r, c } };
+}
+// 列の形の戦績を、行の戦績に戻す（d を書き換えて返す。hx のない文書はそのまま）。hx を作ったあとに足した行（n のない行）はそのまま
+function rvHistIn(d) {
+  const x = d && d.hx; if (!x) return d;
+  const I = d.keys.indexOf('hist'); let k = 0, ri = 0;
+  d.rows.forEach((a, i) => {
+    const m = x.n[i]; if (!(m >= 0)) return;
+    const hs = new Array(m);
+    for (let q = 0; q < m; q++, k++) {
+      ri += x.r[k];
+      const L = x.rl[ri], e = new Array(L).fill(null);
+      HX_RACE.forEach((j, t) => { if (j < L) e[j] = x.rt[t][ri]; });
+      HX_RUN.forEach((j, t) => { if (j < L) e[j] = x.c[t][k]; });
+      hs[q] = e;
+    }
+    setAt(a, I, hs);
+  });
+  delete d.hx;
+  return d;
+}
+// 組の全部の文書（JSON）を戻す（戦績は行の形に）
+const rvDocParse = text => rvHistIn(JSON.parse(text));
 // o: { data: ライバルの JSON, delta?: 差分の JSON（組の全部からの。rvDeltaApply） }
 function unpackRivals(o) {
-  let d = JSON.parse(o.data);
+  let d = rvDocParse(o.data);
   if (!d.rows) return d;   // v1: S.rv をそのまま書いていた
   if (o.delta) d = rvDeltaApply(d, JSON.parse(o.delta));
   const list = {}, codes = d.codes || RV_CODE_V1;
   for (const a of d.rows) { const h = unpackRv(a, d.keys, d.rk, d.strs, codes); list[h.id] = h; }
   // 殿堂を数え始める前の文書は、殿堂の全部を持っている（前の版の、殿堂と引退馬を絞った軽い形 light を除く）
-  return { nid: d.nid, hall: d.hall || [], near: d.near || [], hallN: d.hallN ?? (o.light ? undefined : (d.hall || []).length), key: d.key, pc: d.pc, pend: d.pend, lv: d.lv, hr: d.hr, mo: d.mo, sx: d.sx, list };
+  return { nid: d.nid, hall: d.hall || [], near: d.near || [], hallN: d.hallN ?? (o.light ? undefined : (d.hall || []).length), key: d.key, pc: d.pc, pend: d.pend, lv: d.lv, hr: d.hr, mo: d.mo, sx: d.sx, rpc: d.rpc, yd: d.yd, list };
 }
 
 // ---- ライバルの差分（毎週ライバルの全部を縮めて送らないように）----
@@ -284,22 +346,35 @@ function unpackRivals(o) {
 // 行ごとの変わりにくい部分は表にない鍵の欄の有無も含むので、それが同じ行どうしなら、欄ごとに当てれば同じ行になる
 const RV_HOT = ['xp', 'fat', 'r', 'gwH', 'skT', 'skLog', 'lastW', 'lastPos', 'hr', 'injW', 'bwL', 'bwV'];
 const rvIdx = keys => ({ hot: RV_HOT.map(k => keys.indexOf(k)), hist: keys.indexOf('hist'), ex: keys.length });
-function rvRowParts(a, I) {
+// s: 戦績の JSON がもう分かっているとき（rvSnap の覚え）
+function rvRowParts(a, I, s = null) {
   const c = a.slice(), hs = [], hv = [];
   for (const i of I.hot) { const v = i >= 0 ? a[i] ?? null : null; hv.push(v); hs.push(JSON.stringify(v)); if (i >= 0 && i < c.length) c[i] = null; }
   const exv = a.length > I.ex && a[I.ex] && typeof a[I.ex] === 'object' ? a[I.ex] : null; if (c.length > I.ex) c[I.ex] = null;
   const ex = exv ? {} : null; if (exv) for (const k in exv) ex[k] = JSON.stringify(exv[k]);
   const hist = a[I.hist] || []; if (I.hist < c.length) c[I.hist] = null;
-  return { c: JSON.stringify(c), hs, hv, ex, exv, s: JSON.stringify(hist), n: hist.length, hist };
+  return { c: JSON.stringify(c), hs, hv, ex, exv, s: s ?? JSON.stringify(hist), n: hist.length, hist };
 }
 const rvPartsKeep = p => ({ c: p.c, hs: p.hs, ex: p.ex, s: p.s, n: p.n });
-// いまのライバルを詰め、元（base）からの差分も作る。{ rows, parts, strs, ix, meta, delta | null }
+// 詰めた戦績の文字列の番号のいちばん大きい値（-1: 文字列なし）
+const histMaxIx = pk => { let m = -1; for (const e of pk) for (const j of HIST_STR) if (typeof e[j] === 'number' && e[j] > m) m = e[j]; return m; };
+// いまのライバルを詰め、元（base）からの差分も作る。{ rows, parts, strs, ix, meta, delta | null, hc }
+// 戦績の覚え（hc。馬の id → { hist: 戦績の配列, len, first: 先頭の行, packed: 詰めた戦績, s: その JSON }）: 戦績は前に足すか、短く切るか、配列ごと替えるだけなので、
+// 配列・長さ・先頭の行が同じなら中身も同じ。毎週ほとんどの馬の戦績は変わらないので、詰め直さない（1世代1000頭の10年の世界で、1回の保存の詰め直しが約90ms → 約40ms）。
+// 詰めた番号は文字列表しだいなので、覚えは元ごと（base.hc）に持ち、元の表にある文字列だけの戦績を入れる（元のあとに足した文字列の番号は、詰めるたびに違いうる）。
+// この版を次の元にするとき（genView の newBase）は、この版の全部の戦績の覚え（hc）がそのまま使える
 function rvSnap(base) {
   const I = rvIdx(RV_KEYS), strs = base ? base.strs.slice() : [], ix = base ? new Map(base.ix) : new Map();
   const str = s => { let i = ix.get(s); if (i === undefined) { i = strs.length; strs.push(s); ix.set(s, i); } return i; };
-  const rows = [], parts = new Map(), add = [], up = [];
+  const rows = [], parts = new Map(), add = [], up = [], hc = new Map(), bc = base ? (base.hc ||= new Map()) : null, s0 = base ? base.strs.length : 0;
   for (const h of Object.values(S.rv.list)) {
-    const a = packRv(h, str), p = rvRowParts(a, I), id = a[0];
+    const hh = h.hist, c0 = bc && hh ? bc.get(h.id) : null, hit = c0 && c0.hist === hh && c0.len === hh.length && c0.first === hh[0] ? c0 : null;
+    const a = packRv(h, str, hit ? hit.packed : null), p = rvRowParts(a, I, hit ? hit.s : null), id = a[0];
+    if (hh && a[I.hist]) {
+      const e = hit || { hist: hh, len: hh.length, first: hh[0], packed: a[I.hist], s: p.s };
+      hc.set(id, e);
+      if (bc && !hit && histMaxIx(e.packed) < s0) bc.set(id, e);
+    }
     rows.push(a); parts.set(id, rvPartsKeep(p));
     if (!base) continue;
     const b = base.parts.get(id);
@@ -311,7 +386,7 @@ function rvSnap(base) {
     if (hot || hist || exSet || exDel) { const e = [id, hot, hist, exSet, exDel]; while (e[e.length - 1] === 0) e.pop(); up.push(e); }   // 後ろの空き（0）は書かない
   }
   const del = base ? [...base.parts.keys()].filter(id => !parts.has(id)) : [];
-  return { rows, parts, strs, ix, meta: rvMeta(), delta: base ? { base: base.at, s0: base.strs.length, add, up, del } : null };
+  return { rows, parts, strs, ix, meta: rvMeta(), delta: base ? { base: base.at, s0: base.strs.length, add, up, del } : null, hc };
 }
 // 組の全部のライバル（JSON を戻したもの）に差分を当てる。合わなければ例外（code: 'delta'）
 const setAt = (a, i, v) => { if (i < 0 || (v == null && i >= a.length)) return; while (a.length < i) a.push(null); a[i] = v; };
@@ -345,7 +420,7 @@ const REBASE = { min: 200000, frac: 0.3 };
 // 見つからないときは黙って作り直さない（殿堂やライバルの戦績が消えるので）: 例外（code: 'norv'）にして、プレイヤーに聞く。
 // 作り直すと決めたとき（opt.rebuild）だけ、新しい世界を作る。週が合わないとき（作り直したときも）は、今週の想定を作り直す
 function restoreRivals(src = null, opt = {}) {
-  if (S.rv && S.rv.list) { S.rvKey = S.rv.key; rgEnsure(); return; }
+  if (S.rv && S.rv.list) { S.rvKey = S.rv.key; rgEnsure(); rgTopUp(); nrTopUp(); return; }
   const c = src && src.key && src.key === S.rvKey && src.data ? src : null;
   if (!c && !opt.rebuild) throw Object.assign(new Error('このセーブと組のライバルの世界が見つかりません'), { code: 'norv' });
   S.rv = c ? unpackRivals(c) : null;
@@ -356,6 +431,9 @@ function restoreRivals(src = null, opt = {}) {
     if ((S.rv.pc || 100) < RV.perCrop) rvTopUp();   // 1世代100頭だったころのセーブ: 今いる世代の頭数を足す（1回だけ）
     rgEnsure();   // 地方・海外の馬のいない前の世界には、型から足す（world.js）
     if (!S.rv.sx) { rvResex(); S.rv.sx = 1; }   // 牡牝をまとめて並べていた前の版の世代は、牡牝それぞれの順位に合わせ直す（1回だけ。rivals.js）
+    rvYoungFix();   // 2歳の世代の型が2歳戦の距離のままだった前の版の世界: 適距離と6能力、芝の収得賞金を直す（1回だけ。rivals.js）
+    rgTopUp();   // 海外の1世代が少なかった前の版の世界: いまの頭数まで現役を足す（1回だけ。world.js）
+    nrTopUp();   // 南関東と門別の名前のある地元の馬に格付けのない前の版の世界: 厚みの馬を足し、格付けを付ける（1回だけ。narrival.js）
   }
   if (!c || c.wk !== absWeek()) S.rvPlan = null;
   S.rvKey = S.rv.key;
@@ -410,9 +488,9 @@ function genView(g, base, snap) {
   if (!snap) return { base: null, delta: null, rebase: true, rvFull: () => '', newBase: () => null };
   const delta = snap.delta ? JSON.stringify({ v: 1, at: g.at, wk: g.wk, keys: RV_KEYS, rk: REC_KEYS, codes: RV_CODE, ...snap.meta, ...snap.delta, strs: snap.strs.slice(snap.delta.s0) }) : null;
   let rv = null, nb = null;
-  const rvFull = () => rv ??= JSON.stringify({ ...snap.meta, keys: RV_KEYS, rk: REC_KEYS, codes: RV_CODE, strs: snap.strs, rows: snap.rows });
+  const rvFull = () => rv ??= JSON.stringify(rvHistOut({ ...snap.meta, keys: RV_KEYS, rk: REC_KEYS, codes: RV_CODE, strs: snap.strs, rows: snap.rows }));
   return { base: delta ? base.at : null, delta, rebase: !delta || delta.length > Math.max(REBASE.min, REBASE.frac * base.len), rvFull,
-    newBase: () => nb ??= { at: g.at, parts: snap.parts, strs: snap.strs, ix: snap.ix, len: rvFull().length } };
+    newBase: () => nb ??= { at: g.at, parts: snap.parts, strs: snap.strs, ix: snap.ix, len: rvFull().length, hc: snap.hc } };
 }
 // 版を詰める。差分はそれぞれの場所の元から作る（g.local・g.cloud）。2つの元が同じなら1回だけ詰める。
 // claude.ai の元がないか、書かないときは、claude.ai の分は詰めない（書くなら組の全部を g.local から書く）
@@ -641,7 +719,7 @@ function localCands() {
     const h = d && d.fullAt === f.at && d.at > f.at ? d : f, base = t && t.at === h.at ? Math.max(t.base || 0, h.base || 0) : h.base || 0;
     out.push({ k: 'local', src: 'local', fmt: 2, at: h.at, base, tried: t && t.at === h.at ? t.tried || [] : [], label: h.label, read: readLocal2 });
   }
-  const o = lsGet();
+  const o = SLOT === 'jra' ? lsGet() : null;   // 前の形は中央の組だけ
   if (o && (!out.length || (!out[0].newer && o.at > out[0].at))) out.push({ k: out.length ? 'local1' : 'local', src: 'local', fmt: 1, at: o.at, base: o.base, label: o.label, read: () => readOld(o) });
   return out;
 }
@@ -702,13 +780,15 @@ async function readOld(o) {
 // ライバルの上位の強さ（rotation.js の RV_BAR）・出走馬の決定の見本（entry.js）・調子は、種（S.seed）が同じでも別の時点のセーブや種のないゲームでは中身が違う
 function clearGameCaches() {
   KIN.clear(); RV_BAR.clear(); sampleCache.clear(); outlookCache.clear(); COND_MEMO.clear();
+  if (typeof locClear === 'function') locClear();   // 南関東の番組と週の選び（local.js）
+  if (typeof tripClear === 'function') tripClear();   // 遠征の他地区の枠の申し込み（expedition.js）
 }
 // rv: 組のライバル（restoreRivals）。opt.rebuild: 見つからなければ作り直す（プレイヤーが決めたとき）
 function migrate(rv = null, opt = {}) {
   clearGameCaches();
   migrateCodes();   // 勝負服の番号を、書いたときの表からいまの表に
   S.ui ||= {}; S.ui.tab ||= 'farm'; S.ui.bSort ||= 'match'; S.ui.bLine ||= 'all';
-  S.ys ||= {}; S.lines ||= {}; S.nicks ||= {}; S.log ||= []; S.market ||= []; S.entries ||= {};
+  S.ys ||= {}; S.lines ||= {}; S.nicks ||= {}; S.log ||= []; S.market ||= []; S.entries ||= {}; S.loc ||= {};   // S.loc: 南関東の今週の選び・天気（local.js）
   // レーティングの年の表（rating.js）。この仕組みの前のセーブは、読み込んだあとのレースから数え、その週から52週は見立てからの値も使う（S.rtFrom）
   if (!S.rt && !S.rtH) S.rtFrom ??= absWeek();
   if (!S.rt || S.rt.y !== S.year) S.rt = { y: S.year, h: {} }; S.rtH ||= [];
@@ -761,6 +841,7 @@ function migrate(rv = null, opt = {}) {
     if (h.ca === undefined && !h.real) h.ca = caChild(H(h.si) || {}, H(h.da) || {});   // コース適性を入れる前のセーブ（走った数は数えていないので、これから見えてくる）
     if (h.r.sk === undefined) { const w = h.r.w; h.r.sk = [400, 500, 600, 900].slice(0, w).reduce((a, b) => a + b, 0) + Math.max(0, w - 4) * 1200 + h.r.gw * 1500; }
   }
+  locJraMigrate();   // 地方の地元のレースの収得賞金（JRA の数え方）と認定馬を持つ前のセーブ（locjra.js）
   applyNames();   // 表示の名前を「実名で表示」の設定にそろえる
 }
 
@@ -860,7 +941,7 @@ async function loadSave(which, opt = {}) {
     if (store.local.at !== lat) { const now = store.local.at; store.local.at = lat; store.local.fullAt = lfull; markStale(now); }
     // 差分の元: 読んだ組の全部（このゲームの表と同じとき）。その組の全部がいまある場所（このブラウザ・claude.ai）の元にする
     basesReset();
-    const b = p.full ? baseOf(JSON.parse(p.full.data), p.full.at, p.full.data.length) : null;
+    const b = p.full ? baseOf(rvDocParse(p.full.data), p.full.at, p.full.data.length) : null;
     if (b && store.local.fullAt === p.full.at && p.src !== 'old') store.bases.local = b;
     if (b && store.cloud.fullAt === p.full.at && p.src !== 'old') store.bases.cloud = b;
     store.wk = null;
@@ -889,7 +970,7 @@ function loadNotes(p) {
 async function resetGame() {
   clearTimeout(saveTimer); store.gen++;
   S = null; KIN.clear();
-  lsRemove(LS2.save, LS2.full, LS2.tip, LS_KEY, LS_RV);
+  lsRemove(LS2.save, LS2.full, LS2.tip, ...(SLOT === 'jra' ? [LS_KEY, LS_RV] : []));   // 前の形は中央の組だけ
   Object.assign(store.local, { at: null, fullAt: null, quotaWk: null, same: null, mine: null });
   store.remote = null; store.remoteRv = null; store.localRv = null; store.cloud.sv = store.cloud.full = null; store.cloud.same = null;
   store.baseAt = 0; basesReset(); store.stale = null; store.st = { local: null, cloud: null }; store.wk = null; store.cloud.tried = {};
@@ -919,6 +1000,7 @@ async function clearCloudSave(db, uid) {
 // 前の形の claude.ai のセーブ（save・rivals）を、新しい形に書けたあとで片づける（目次を「移した」印にし、中身の文書を消す。文書の数を減らす）。
 // 前の版のゲームは、この印を「セーブなし」と読む
 async function retireCloud1(db, uid) {
+  if (SLOT !== 'jra') return;   // 前の形（save・rivals）は中央の組のもの。地方の組では片づけない
   if (store.cloud.retired) return; store.cloud.retired = true;
   for (const name of CLOUD1) {
     const base = `data/users/${uid}/${name}`;
@@ -932,6 +1014,11 @@ async function retireCloud1(db, uid) {
   store.remote = null; store.remoteRv = null;
 }
 
+// 最後に遊んだ組（タイトルを出す前。main.js の start）。公開し直しで戻ったゲームはその組
+function slotInit(s) {
+  if (s) { slotSet(slotOf(s)); return; }
+  try { if (localStorage.getItem(LS_SLOT) === 'nar') slotSet('nar'); } catch (e) { /* storage unavailable */ }
+}
 async function initStore() {
   localState();
   store.lsRvPending = lsRvRead();   // 前の形のライバルのこのブラウザの写し（縮めてあれば戻す）
@@ -942,6 +1029,30 @@ async function initStore() {
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
     if (!db || !user) return;
     const uid = await user.id(); if (!uid) return;
+    store.conn = { db, uid };   // 読み終える前に組を替えても、新しい組を読めるように（slotSwitch）
+    await storeRead(db, uid);
+  } catch (e) { store.db = null; }
+  finally { store.ready = true; }
+}
+// 組を替える（タイトルで中央と地方を切り替えたとき・別の組のゲームを始めた・読み込んだとき）: 書きかけの保存を捨て、その組のこのブラウザの版を読み、
+// claude.ai の版を読み直す（読み終えるまで claude.ai には書かない）。替えたら true
+function slotSwitch(sl) {
+  if (!SLOTS[sl] || sl === SLOT) return false;
+  store.slotGen = (store.slotGen || 0) + 1;
+  clearTimeout(saveTimer); store.gen++;
+  const c = store.conn || { db: store.db, uid: store.uid }, db = c.db, uid = c.uid;
+  slotSet(sl);
+  Object.assign(store, { db: null, lock: {}, ready: false, resetPending: false, loadedAt: 0, baseAt: 0, remote: null, remoteRv: null, stale: null, st: { local: null, cloud: null }, wk: null, dirty: false });
+  store.cloud = { sv: null, full: null, svAt: null, fullAt: null, retry: 0, wait: 0, retired: false, same: null, tried: {} };
+  store.local = { at: null, fullAt: null, quotaWk: null, same: null, okLabel: null };
+  basesReset(); localState();
+  (async () => { try { if (db && uid) await storeRead(db, uid); } catch (e) { store.db = null; } finally { store.ready = true; if (!S) { const s = $('#cont-slot'); if (s) s.innerHTML = contHtml(); } } })();
+  return true;
+}
+// claude.ai のいまの組のセーブを読む（initStore と slotSwitch）
+async function storeRead(db, uid) {
+  const gen = store.slotGen || 0;   // 読むあいだに組を替えたら（slotSwitch が slotGen を進める）、前の組の読みは捨てる
+  {
     // 読めなかったとき（通信の失敗は少し待って1回だけ読み直す。中身がそろわない・この端末では戻せない形・新しい版の形）は、その回は書かない
     // （読めていない新しいセーブを上書きしないため）。自分のセーブとライバルは組なので、どれか1つでも読めなければ claude.ai には書かない。
     // 読み終えてから書けるようにする（読む前に保存が走って、まだ知らない版を上書きしないため）
@@ -951,7 +1062,9 @@ async function initStore() {
         catch (e) { if (k) { lock[name] = 'error'; return null; } await new Promise(r => setTimeout(r, 300 + Math.random() * 400)); }
       }
     };
-    const [s2, f2, s1, r1] = await Promise.all([read(CLOUD2.save), read(CLOUD2.full), read('save'), read('rivals')]);
+    const old = SLOT === 'jra';   // 前の形は中央の組だけ
+    const [s2, f2, s1, r1] = await Promise.all([read(CLOUD2.save), read(CLOUD2.full), old ? read('save') : null, old ? read('rivals') : null]);
+    if (gen !== (store.slotGen || 0)) return;
     const ok = o => o && !o.unreadable && o.data ? o : null;
     store.cloud.sv = ok(s2); store.cloud.full = ok(f2);
     store.cloud.svAt = s2 ? s2.man ?? null : null; store.cloud.fullAt = f2 ? f2.man ?? null : null;
@@ -972,8 +1085,7 @@ async function initStore() {
     if (!S) { const slot = $('#cont-slot'); if (slot) slot.innerHTML = contHtml(); }
     else if (S.ui.tab === 'lineage') render();
     if (typeof saveAlertUpdate === 'function') saveAlertUpdate();
-  } catch (e) { store.db = null; }
-  finally { store.ready = true; }
+  }
 }
 
 // ---- セーブファイル（手元に書き出す控え。ブラウザのデータを消したときや、claude.ai に保存できなかったときに、ここから戻す）----
@@ -1033,12 +1145,17 @@ async function readFile(text, opt = {}) {
 function applyFile(rf) {
   const keep = { S, loadedAt: store.loadedAt, baseAt: store.baseAt, bases: store.bases, dirty: store.dirty };
   try {
-    S = JSON.parse(rf.sv.data); store.loadedAt = rf.sv.at;
+    S = JSON.parse(rf.sv.data);
+    if (slotSwitch(slotOf(S))) keep.slot = true;   // 地方の始め方のファイルは地方の組に（中央は中央の組に）
+    store.loadedAt = rf.sv.at;
     store.baseAt = Math.max((bestSave() || {}).at || 0, store.ready && remoteSave() ? remoteSave().at : 0);
     migrate(rf.rv); KIN.clear(); ensureEntries();
     basesReset(); store.wk = null;   // ファイルのライバルはどこにも書いていないので、次の保存で組の全部を書く
     return true;
-  } catch (e) { S = keep.S; store.loadedAt = keep.loadedAt; store.baseAt = keep.baseAt; store.bases = keep.bases; store.dirty = keep.dirty; KIN.clear(); return false; }
+  } catch (e) {
+    S = keep.S; if (keep.slot) slotSwitch(slotOf(keep.S));   // 組を替えていたら戻す（替えると store を空にするので、そのあとで戻す）
+    store.loadedAt = keep.loadedAt; store.baseAt = keep.baseAt; store.bases = keep.bases; store.dirty = keep.dirty; KIN.clear(); return false;
+  }
 }
 // 読めなかったセーブの中身を、そのままファイルに書き出す（直すための控え。読めなくても消さずに残す）。c: 候補（saveOptions）
 async function exportRaw(c) {

@@ -39,7 +39,8 @@ function fxCommentary(mo) {
       if (e.left === 400) say(e.t, `残り400。${nm(e.o[0])}が先頭、${nm(e.o[1])}も来ている！`, 2, 'rem');
       else say(e.t, e.lead < 1 ? `残り200！ ${nm(e.o[0])}か、${nm(e.o[1])}か！${mineNote(e.o, true) && ' ' + mineNote(e.o, true)}` : `残り200、${nm(e.o[0])}が${fxLenSay(e.lead)}のリード！`, 3, 'rem');
       break;
-    case 'lead': if (e.left > 120) say(e.t, `${nm(e.h)}が先頭に立ちました。`, e.left < 500 ? 2 : 1, 'lead'); break;
+    // 残り120m からの交代は「かわした」。ゴールの2.5秒前（はじめの2倍速で1.25秒）より後は、すぐゴールの字幕に替わって読めないので言わず、ゴールの文（差し切って・捕らえて）に任せる
+    case 'lead': if (e.left > 120) say(e.t, `${nm(e.h)}が先頭に立ちました。`, e.left < 500 ? 2 : 1, 'lead'); else if (mo.tw - e.t >= 2.5) say(e.t, `${nm(e.h)}が${nm(e.prev)}をかわした！`, 3, 'lead'); break;
     case 'break': say(e.t, `${nm(e.h)}が抜け出した！`, 2, 'break'); break;
     case 'chase': say(e.t, e.wide ? `大外から${nm(e.h)}が猛然と追い込んでくる！` : e.inside ? `内から${nm(e.h)}が伸びてくる！` : `${nm(e.h)}が差を詰める！`, 2, 'chase'); break;
     // 坂: ゴール前の上りは場の名前つきで（「中山の急坂」など）。京都の3コーナーの坂は「淀の坂」
@@ -54,8 +55,8 @@ function fxCommentary(mo) {
     }
     case 'finish': {
       const w = e.o[0], s2 = e.o[1], my = mine.filter(h => h !== w).map(h => `${nm(h)}は${h.i + 1}着。`).join('');
-      say(e.t, e.photo ? `${nm(w)}と${nm(s2)}、並んでゴールイン！ 写真判定です。` : `${nm(w)}、1着でゴールイン！ 2着の${nm(s2)}に${fxMarginSay(e.margin)}。${my}`, 3, 'finish');
-      if (e.photo) say(e.t + 0.4, `写真判定の結果、1着は${nm(w)}。${fxMarginSay(e.margin)}で${nm(s2)}をしのぎました。${my}`, 3, 'photo');
+      say(e.t, e.photo ? `${nm(w)}と${nm(s2)}、並んでゴールイン！ 写真判定です。` : `${nm(w)}${e.sashi ? 'が差し切ってゴールイン！' : '、1着でゴールイン！'} 2着の${nm(s2)}に${fxMarginSay(e.margin)}。${my}`, 3, 'finish');
+      if (e.photo) say(e.t + 0.4, `写真判定の結果、1着は${nm(w)}。${fxMarginSay(e.margin)}で${nm(s2)}${e.caught ? 'を捕らえていました' : 'をしのぎました'}。${my}`, 3, 'photo');
       if (w.mine && S && S.farm) say(e.t + 0.6, `${S.farm}の${nm(w)}がやりました！`, 3, 'mine');
       break;
     }

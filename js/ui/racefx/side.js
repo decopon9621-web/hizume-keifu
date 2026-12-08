@@ -75,6 +75,8 @@ function fxSide(cv, mo) {
   if (g.venue === 'パリロンシャン') items.push({ k: 'mill', m: 120, w: 22, p: 0.14 });
   items.sort((a, b) => a.p - b.p);
   const seed = hash32(g.venue) % 1000;
+  const scene = typeof fxSceneFor === 'function' ? fxSceneFor(mo) : null;   // 場の遠景の絵（scenery.js。絵のない場は null）
+  const goal = typeof fxGoalFor === 'function' ? fxGoalFor(mo) : null;      // ゴール板の絵（goalpost.js。絵のない場は null）
 
   function resize() {
     // 狭い画面（スマホ）は画素を減らして軽くする
@@ -116,7 +118,9 @@ function fxSide(cv, mo) {
   }
 
   // 遠景: 山の稜線（とても遅く流れる）と、街の場では建物
-  function far() {
+  function far(dt, o) {
+    // 場の遠景の絵: カメラ（外ラチの 30m 外）から内馬場の方を見た所。横 60度を画面の幅に。読めていなければ下のコードの山と街
+    if (scene) { const cp = g.pos(cam.m, g.straight ? -30 : Wt + 30); if (scene.drawB(ctx, { W, yHz, kB: W / 60, x: cp[0], y: cp[1], nx: cp[2], ny: cp[3], dt, cut: o.cut })) return; }
     const off = -f * cam.m * sN * 0.018;
     ctx.fillStyle = P.hill; ctx.beginPath(); ctx.moveTo(0, yHz + 4);
     for (let x = 0; x <= W + 8; x += 8) { const u = (x - off) / 140 + seed; ctx.lineTo(x, yHz - H * (0.045 + 0.035 * Math.sin(u * 0.9) + 0.02 * Math.sin(u * 2.3 + 1.7) + 0.01 * Math.sin(u * 5.1 + 0.3))); }
@@ -223,7 +227,7 @@ function fxSide(cv, mo) {
     if (o.cut || dt < 0) parts.length = 0;
     sN = W / cam.span; zRef = g.z(cam.m);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    sky(o.wdt || 0); far();
+    sky(o.wdt || 0); far(dt, o);
     // 内馬場（内ラチの向こう）。馬が外ラチ寄りにいて内ラチが遠すぎるとき（直線コース）は、内ラチを空に上げない
     const dFar = Wt + 0.4, yR = Math.max(yOf(dFar), fxLerp(yHz, yF, 0.5)), yI = yR, yAt = d => Math.max(yOf(d), yR);
     const gi = ctx.createLinearGradient(0, yHz, 0, yI); gi.addColorStop(0, P.grass); gi.addColorStop(1, P.grass2);
@@ -231,7 +235,11 @@ function fxSide(cv, mo) {
     const oS = -f * cam.m * sN * 0.45, bw = 26;
     ctx.fillStyle = 'rgba(255,255,255,.05)';
     for (let k = Math.floor(oS / bw / 2) - 1; k * bw * 2 - oS < W + bw * 2; k++) { const x = k * bw * 2 - oS; ctx.beginPath(); ctx.moveTo(x, yHz); ctx.lineTo(x + bw, yHz); ctx.lineTo(x + bw * 1.6, yI); ctx.lineTo(x + bw * 0.6, yI); ctx.fill(); }
-    for (const it of items) item(it, yI);
+    // 場の絵の壁（コースの外の木の並び・スタンドの正面。scenery.js）: 内馬場の向こうに見える所。絵があれば、コードの木とスタンドの飾りは描かない
+    let wallsOn = false;
+    if (scene) { const cp = g.pos(cam.m, g.straight ? -30 : Wt + 30); wallsOn = scene.drawWallsB(ctx, { W, yHz, yI, sN, Zc, f, x: cp[0], y: cp[1], nx: cp[2], ny: cp[3], hx: cp[4], hy: cp[5] }); }
+    const skip = it => wallsOn && ((it.k === 'stand' && scene.hasStand) || ((it.k === 'trees' || it.k === 'tree') && scene.hasBelt));
+    for (const it of items) if (!skip(it)) item(it, yI);
     if (turf && !g.straight && g.loops.some(l => l.s === 'ダ')) {
       // 芝の内側のダートコース
       const a = fxLerp(yHz, yI, 0.6), b = fxLerp(yHz, yI, 0.76);
@@ -265,9 +273,13 @@ function fxSide(cv, mo) {
       labels.push([X, y - s * 2.5, String(rem)]);
     }
     const XF = xOf(D, dFar);
+    // ゴール板の絵（goalpost.js）: 自分のコースの柱は内ラチの向こう、芝のレースではダートの柱を内馬場のダートの帯の奥の端にも立てる
+    const goalPic = !!(goal && goal.drawB(ctx, { W, xOf, yAt, lift, sc, dFar, yOther: turf && !g.straight && g.loops.some(l => l.s === 'ダ') ? fxLerp(yHz, yI, 0.6) : null }));
     if (XF > -60 && XF < W + 60) {
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = Math.max(2, sc(cam.d0) * 0.18);
       const dB = cam.d0 - 6; ctx.beginPath(); ctx.moveTo(XF, yR - lift(D, dFar)); ctx.lineTo(xOf(D, dB), yG(D, dB)); ctx.stroke();
+    }
+    if (XF > -60 && XF < W + 60 && !goalPic) {
       const Xp = xOf(D, dFar + 1.2), yp = yAt(dFar + 1.2) - lift(D, dFar + 1.2), sp = sc(dFar + 1.2);
       ctx.fillStyle = '#E9E9E4'; ctx.fillRect(Xp - sp * 0.06, yp - sp * 2.6, sp * 0.12, sp * 2.6);
       ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(Xp, yp - sp * 2.9, sp * 0.55, 0, T2); ctx.fill(); ctx.strokeStyle = '#C62C2F'; ctx.lineWidth = sp * 0.16; ctx.stroke();

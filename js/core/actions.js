@@ -3,7 +3,7 @@
 
 function doBreed() {
   const m = S.horses[S.ui.bMare], s = H(S.ui.bSire); if (!m || !s) return;
-  const pv = preview(s.id, m.id), c = canBreed(m, s, pv);
+  const c = canBreed(m, s);
   if (!c.ok) { toast(c.why, 'bad'); return; }
   if (tryCover(m, s)) {
     log(`${m.nm}に${s.nm}を種付け（受胎）`, 'breed');
@@ -59,8 +59,10 @@ function buyYoung(id) {
   S.market = S.market.filter(x => x !== h);
   delete h.until; delete h.old;
   const label = h.nm;
-  h.mk = false; h.paid = h.price; delete h.price; h.nm = autoName(); h.bought = S.year; delete h.hd;   // hd: 群れの仔の上場馬の印（herd.js）
-  S.horses[h.id] = h; ensureEntries();
+  h.mk = false; h.paid = h.price; delete h.price; h.nm = autoName(); h.bought = S.year; delete h.hd; delete h.hrg;   // hd: 群れの仔の上場馬の印（herd.js）、hrg: 海外の群れの仔の地域（ovssale.js）
+  S.horses[h.id] = h;
+  if (narMode() && h.st === 'train') locMove(h, locWantAt(h), { enter: true });   // 地方の始め方: 2歳のセールで買った馬は預け先の既定（市場の行き先）の厩舎へ。あとで馬の頁から移籍できる（local.js）
+  ensureEntries();
   keepLine(h);   // 父がライバルの種牡馬なら、その血統の控え
   log(`${label}を購入し「${h.nm}」と命名`);
   render(); save();

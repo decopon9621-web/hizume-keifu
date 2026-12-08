@@ -3,6 +3,34 @@
 
 const DSORT = [['high', '値段の高い順'], ['low', '値段の安い順'], ['pot', '能力の高い順'], ['bv', '繁殖評価の高い順'], ['young', '新しい順']];
 
+// セールの上場馬の一覧（若駒・繁殖牝馬。国内と海外）: 頭数が多い（サマー約100頭・キーンランド9月約280頭）ので、並べ替え・牡牝（若駒）と、LOT_PAGE 頭ずつのページ分け。
+// 並べ替えと牡牝は若駒と繁殖牝馬で1つずつ（S.ui.ySort・ySx、繁殖牝馬は S.ui.msSort）、見せる頭数はセールごと（S.ui.lotShow。そのセールが開くときに消す。sales.js の openSale）。
+// 並べ替えの行は上場馬が2頭以上なら出す（出さない小さいセールで、ほかのセールで選んだ牡牝の絞り込みが黙って効かないように）
+const YSORT = [['high', '値段の高い順'], ['low', '値段の安い順'], ['ev', '見立ての高い順'], ['young', '若い順']];
+const LOT_PAGE = 20;
+// k: セールの鍵、lots: 上場馬、price: 並べ替えに使う値段（円）、row: 1頭の行、kind: 'young' | 'mare'。返り値 { bar: 並べ替えの行, rows: 行と「さらに」のボタン（絞り込みで0頭ならその知らせ）, n: 見せる条件の頭数 }。
+// select とボタンの id はセールごと（描き直したあとフォーカスを戻す。app.js の render）
+function lotView(k, lots, price, row, kind) {
+  const u = S.ui, young = kind === 'young', sorts = young ? YSORT : MSORT, bar0 = lots.length >= 2;
+  const sort = bar0 && sorts.some(([x]) => x === (young ? u.ySort : u.msSort)) ? (young ? u.ySort : u.msSort) : 'high';
+  const sx = bar0 && young && ['M', 'F'].includes(u.ySx) ? u.ySx : 'all';
+  const key = { high: h => -price(h), low: h => price(h), ev: h => -(h.ev || 0), bv: h => -ovOf(ebvOf(h).v), young: h => -h.by };
+  const xs = lots.filter(h => sx === 'all' || h.sx === sx).sort((a, b) => key[sort](a) - key[sort](b) || price(b) - price(a));
+  const show = Math.max(LOT_PAGE, (u.lotShow || {})[k] || 0), left = xs.length - show;
+  const bar = bar0 ? `<div class="filters"><span class="small muted">${sx === 'all' ? '' : `${sx === 'M' ? '牡' : '牝'}${xs.length}頭${xs.length ? ' ・ ' : ''}`}${xs.length ? `${yen(Math.min(...xs.map(price)))}〜${yen(Math.max(...xs.map(price)))}` : ''}</span>
+      ${young ? `<select id="ysx-${k}" data-c="ysx" aria-label="牡牝">${[['all', '牡牝とも'], ['M', '牡だけ'], ['F', '牝だけ']].map(([v, l]) => `<option value="${v}"${sx === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}
+      <select id="${young ? 'ysort' : 'mssort'}-${k}" data-c="${young ? 'ysort' : 'mssort'}" aria-label="並び替え">${sorts.map(([v, l]) => `<option value="${v}"${sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>` : '';
+  const more = left > 0 ? `<li class="mk-more"><button class="btn" type="button" id="lotmore-${k}" data-a="lotmore" data-k="${k}">さらに${Math.min(LOT_PAGE, left)}頭を見る（あと${left}頭）</button></li>` : '';
+  const none = lots.length && !xs.length ? `<li class="muted" style="padding:12px 0">この条件の馬はいません（牡牝ともにすると${lots.length}頭）。</li>` : '';
+  return { bar, rows: none + xs.slice(0, show).map(row).join('') + more, n: xs.length };
+}
+// 「さらに見る」: そのセールの見せる頭数を LOT_PAGE 増やす（閉じたセールの分は消す。押したセールは、記録のない古いセーブの売れ残りでも残す）
+function lotMore(k) {
+  const open = new Set(salesOpen().map(r => r.k)), show = {};
+  for (const [x, n] of Object.entries(S.ui.lotShow || {})) if (open.has(x) || x === k) show[x] = n;
+  show[k] = Math.max(LOT_PAGE, show[k] || 0) + LOT_PAGE; S.ui.lotShow = show;
+}
+
 function marketView() {
   if (saleStock()) save();   // 今週のセールの上場馬は、はじめて見るときに作る
   const dsort = DSORT.some(([k]) => k === S.ui.dmSort) ? S.ui.dmSort : 'high';
@@ -21,7 +49,8 @@ function marketView() {
   const groups = [...new Set(S.market.filter(h => !h.ovs).map(h => SALE_OF_MK[h.sale] || null))];   // 海外のセールの上場馬は ovsSaleView（ovssale.js）
   const youngHtml = groups.map(s => {
     const g = S.market.filter(h => (SALE_OF_MK[h.sale] || null) === s), old = g.some(h => h.old) ? '前の版のセーブから残っていた売れ残りです（今週まで買えます）。' : '';
-    return `<h2 class="sec">${s ? esc(s.nm) : '若駒セール'}<small>${old}${s ? `${saleDays(s)}・${saleWhat(s)}${s.k === 'select' ? '（良血。いま繁殖している名牝の仔も出る）' : ''}。${saleRealText(s)}の値段に合わせています` : ''}</small></h2><ul class="mk-list">${s ? consMarketRows(s.k) : ''}${g.map(yRow).join('')}</ul>`;
+    const L = lotView(s ? s.k : '-', g, h => h.price, yRow, 'young');
+    return `<h2 class="sec">${s ? esc(s.nm) : '若駒セール'}<small>${old}${s ? `${saleDays(s)}・${saleWhat(s)}${s.k === 'select' ? '（良血。いま繁殖している名牝の仔も出る）' : ''}。残り${g.length}頭。${saleRealText(s)}の値段に合わせています` : ''}</small></h2>${L.bar}<ul class="mk-list">${s ? consMarketRows(s.k) : ''}${L.rows}</ul>`;
   }).join('');
   const mRows = mares.map(m => `<li class="mk"><div class="mk-main">
       <div class="ttl"><button class="linkish" type="button" data-a="horse" data-id="${m.id}"><b>${esc(m.nm)}</b></button><span class="small muted">${m.by}年生</span></div>
@@ -29,7 +58,7 @@ function marketView() {
       <span class="mk-note">${esc(m.note)}</span>
       <span class="mk-grades">${STATS.map((k, i) => `<span>${STAT_JP[k]}<i class="lt ${letter(m.g[i])}">${letter(m.g[i])}</i></span>`).join('')}<span>${m.t >= -0.15 ? '芝' : 'ダ'}${m.d}m</span><span>繁殖評価<i class="lt ${bvGrade(ebvOf(m).v)}">${bvGrade(ebvOf(m).v)}</i></span></span></div>
       <div class="mk-buy"><b class="price">${yen(m.price)}</b><button class="btn primary sm" type="button" data-a="buyMare" data-id="${m.id}" data-arm="購入を確定" ${S.money < m.price ? 'disabled' : ''}>迎える</button></div></li>`).join('');
-  return `${saleNowView()}${consPlanView()}${youngHtml}${mareSaleView()}${ovsSaleView()}${saleCalView()}${saleLogView()}
+  return `${narMode() ? actView() : ''}${saleNowView()}${consPlanView()}${youngHtml}${mareSaleView()}${ovsSaleView()}${narMode() ? '' : actView()}${saleCalView()}${saleLogView()}
     <h2 class="sec">名牝<small>時代を越えて迎えられる実在の名牝・名繁殖（${shop.length}頭）。各馬1頭限り。2026年に足した${shop.filter(m => m.era).length}頭は、能力を競走成績から決まった式で、値段を能力から決めています。2026年に繁殖している名牝はライバルの世界の繁殖牝馬で、いま${meisinNow.length}頭をライバルのタブから同じ値段で迎えられます${meisinLater ? `（まだ走っている${meisinLater}頭は引退すると加わります）` : ''}</small></h2>
     ${mares.length ? `<div class="filters"><span class="small muted">残り${mares.length}頭 ・ ${yen(Math.min(...mares.map(m => m.price)))}〜${yen(Math.max(...mares.map(m => m.price)))}</span>
       <select id="dmsort" data-c="dmsort" aria-label="並び替え">${DSORT.map(([k, l]) => `<option value="${k}"${dsort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
@@ -54,15 +83,13 @@ function mareRow(m, price) {
 
 // 繁殖牝馬セール（開いている週だけ。sales.js の SALES）
 function mareSaleView() {
-  const ms = S.mareSale, sort = MSORT.some(([k]) => k === S.ui.msSort) ? S.ui.msSort : 'high';
+  const ms = S.mareSale;
   if (!ms || ms.closed) return '';
-  const s = SALE_BY[ms.k] || SALE_BY.js, key = { high: m => -salePrice(m), low: m => salePrice(m), bv: m => -ovOf(ebvOf(m).v), young: m => -m.by };
-  const lots = saleLots().sort((a, b) => key[sort](a) - key[sort](b) || salePrice(b) - salePrice(a)), st = saleStats(lots);
+  const s = SALE_BY[ms.k] || SALE_BY.js, lots = saleLots(), st = saleStats(lots), L = lotView(ms.k, lots, salePrice, m => mareRow(m, salePrice(m)), 'mare');
   const who = ms.real ? `実際の${ms.real.slice(0, 4)}年${+ms.real.slice(5, 7)}月${+ms.real.slice(8)}日のジェイエス繁殖馬セールの上場馬（名前・血統・年齢・戦績・受胎・落札額は実際、主取の馬は相場の値段）` : '名前のない繁殖牝馬と、引退したライバルの牝馬';
   return `<h2 class="sec">${esc(s.nm)}<small>${ms.old ? '前の版のセーブから残っていた売れ残りです（今週まで買えます）。' : `${saleDays(s)}・今週かぎり。`}${who}。受胎馬は${S.month >= 3 ? '来春' : 'この春'}に仔が生まれます</small></h2>
-    ${lots.length ? `<div class="filters"><span class="small muted">残り${st.n}頭 ・ 中間 ${yen(st.med)} ・ 最高 ${yen(st.max)} ・ 最低 ${yen(st.min)}${ms.real ? '' : `（${saleRealText(s)}）`}</span>
-      <select id="mssort" data-c="mssort" aria-label="並び替え">${MSORT.map(([k, l]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-      <ul class="mk-list">${consMarketRows(ms.k)}${lots.map(m => mareRow(m, salePrice(m))).join('')}</ul>` : `${consMarketRows(ms.k) ? `<ul class="mk-list">${consMarketRows(ms.k)}</ul>` : ''}<p class="muted">上場馬はすべて買いました。</p>`}`;
+    ${lots.length ? `<p class="small muted" style="margin:0 0 6px">残り${st.n}頭 ・ 中間 ${yen(st.med)} ・ 最高 ${yen(st.max)} ・ 最低 ${yen(st.min)}${ms.real ? '' : `（${saleRealText(s)}）`}</p>${L.bar}
+      <ul class="mk-list">${consMarketRows(ms.k)}${L.rows}</ul>` : `${consMarketRows(ms.k) ? `<ul class="mk-list">${consMarketRows(ms.k)}</ul>` : ''}<p class="muted">上場馬はすべて買いました。</p>`}`;
 }
 
 // 実際のセールの成績の1行（r: [上場, 売却, 中間, 平均, 最高]。万円・税別）
@@ -70,7 +97,7 @@ const realLine = r => `上場${r[0].toLocaleString()}頭・売却${r[1].toLocale
 const saleRealText = s => `実際の2026年は${s.mare ? realLine(MSALE[s.mare].real) : s.mk.map(k => (s.mk.length > 1 ? (MK[k].age ? '1歳 ' : '当歳 ') : '') + realLine(MK[k].real)).join('／')}`;
 // 実際の上場頭数と平均（日程の表）
 function realShort(s) {
-  if (s.ovs) return `${s.ovs.ctry}・2025年の中央値 ${CUR_SIGN[s.ovs.cur] || ''}${s.ovs.med.toLocaleString()}${s.ovs.gns ? 'ギニー' : ''}`;   // 海外のセール
+  if (s.ovs) return `${s.ovs.ctry}・${s.ovs.yr || 2025}年 上場${s.ovs.lots[0].toLocaleString()}頭・中央値 ${CUR_SIGN[s.ovs.cur] || ''}${s.ovs.med.toLocaleString()}${s.ovs.gns ? 'ギニー' : ''}`;   // 海外のセール（イースターは2026年）
   const rs = s.mare ? [MSALE[s.mare].real] : s.mk.map(k => MK[k].real), n = rs.reduce((a, r) => a + r[0], 0), sold = rs.reduce((a, r) => a + r[1], 0);
   return `上場${n.toLocaleString()}頭・平均${yen(Math.round(rs.reduce((a, r) => a + r[1] * r[3], 0) / sold))}`;
 }

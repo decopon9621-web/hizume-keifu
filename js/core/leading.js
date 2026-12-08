@@ -1,5 +1,5 @@
 // 成績・リーディング: 騎手・調教師・馬主・生産者・種牡馬の1年の成績と、過去の年の上位（成績タブ。js/ui/records.js）。
-// 数えるのは、ゲームで走らせたJRAのレース（自分の馬か名前のあるライバルが出たレース）の全出走馬（その場の馬も）。
+// 数えるのは、ゲームで走らせたJRAのレース（番組の全部。名前のない馬だけのレースも走らせる）の全出走馬（その場の馬も）。
 // 名前のある馬の出ないレースは走らせていないので数に入らない（勝ち数は実際のJRAより少ない）。地方・海外のレースも数えない。
 // 種牡馬は種付け料の見直しと同じ S.lead（season.js の leadAdd。ライバルと自分の馬の、地方・海外を含む全部のレース）。
 // 乱数はレースと馬から引く（hashU）。Math.random は使わないので、レースの結果は数える前と同じ
@@ -18,6 +18,8 @@ const ldNew = () => ({ y: S.year, n: 0, j: {}, t: {}, o: {}, b: {}, mj: {}, mt: 
 // レース1つを数える（applyResult から。走らせた全部のレース）
 function ldRace(res) {
   const rc = res.rc;
+  rrNote(res);   // 重賞の勝ち馬の記録
+  if (typeof nlRace === 'function') nlRace(res);   // 地方のリーディングと表彰の成績（narleading.js。地方のレースと、地方の馬の重賞）
   if (rc.extra) return;
   if (S.ld && S.ld.y !== S.year) ldClose();   // 年の替わり目を通らなかった（テストで年を進めたなど）
   const L = S.ld ||= ldNew(), gr = isGraded(rc), g1 = isG1(rc);
@@ -36,7 +38,28 @@ function ldRace(res) {
 }
 
 // 種牡馬の行（S.lead の [出走頭数, 勝利, 本賞金, 重賞, G1, 出走回数, 2着, 3着] から）。出走回数を数える前の行は出走頭数で
-const ldSire = a => [a[5] ?? a[0], a[1], a[6] || 0, a[7] || 0, a[2], a[3], a[4]];
+// ---- 重賞の勝ち馬の記録（S.rr。成績の画面の「重賞の勝ち馬」。records.js の rrView） ----
+// 番組のレースは、名前のある馬が出なくても名前のない馬で走らせる（season.js の weekGroups）ので、どの重賞にも勝ち馬が残る。
+// 鍵はレースの名前、値は「年,勝ち馬,id,騎手,調教師,タイム（秒）,実名,自分の馬,場と距離」の行を新しい年から ; でつないだ文字。
+// 勝ち馬はゲームの名前（実名で表示していても nm0）、実名は型の馬だけ。id は自分の馬・名前のあるライバルだけ（世界を作り直すと別の馬を指すので、画面では名前も合うときだけ使う）。
+// 自分の馬は勝ったときの持ち主で印を付ける。場と距離はその年のもの（JBC のように年ごとに場が替わる）。
+// GⅠ（JpnI・海外のG1）はずっと、ほかの重賞は RR_KEEP 年だけ残す（セーブを大きくしない）。地方の地元のレース・番組にない遠征の重賞は入れない
+const RR_KEEP = 5;
+const rrClean = s => String(s ?? '').replace(/[;,]/g, '');
+function rrNote(res) {
+  const rc = res.rc, w = res.runners[0];
+  if (!w || w.stop || rc.loc || rc.trip || !isGraded(rc)) return;
+  const R = S.rr ||= {}, y = S.year, keep = isG1(rc) ? Infinity : RR_KEEP;
+  const rows = (R[rc.nm] || '').split(';').filter(s => { const v = +s.split(',')[0]; return s && v !== y && y - v < keep; });
+  const course = rc.venue && rc.dist ? `${rc.venue}${rc.sf || ''}${rc.dist}` : '';
+  R[rc.nm] = [[y, w.nm0 || w.nm, w.hid || w.rid || '', w.jkNm, w.trNm, w.time ? w.time.toFixed(1) : '', w.rn || '', w.mine ? 1 : '', course].map(rrClean).join(','), ...rows].join(';');
+}
+const rrRows = nm => (S.rr && S.rr[nm] || '').split(';').filter(Boolean).map(s => {
+  const [y, hn, id, jk, tr, tm, rn, me, course] = s.split(',');
+  return { y: +y, hn, id, jk, tr, tm: tm ? +tm : null, rn: rn || null, me: me === '1', course: course || null };
+});
+
+const ldSire = a =>[a[5] ?? a[0], a[1], a[6] || 0, a[7] || 0, a[2], a[3], a[4]];
 // その年の全部の行を順位の順に: [[id, 順位, ...行]]（種牡馬は [id, 順位, 名前, 出走頭数, ...行]）。今年（S.ld）か過去の年（S.ldH）
 function ldTable(k, y = S.year) {
   if (y !== S.year) { const r = (S.ldH || []).find(x => x.y === y); return r ? r[k] || [] : []; }
@@ -52,7 +75,8 @@ const ldOff = k => k === 's' ? 4 : 2;
 
 // 年を閉じる（12月の最後の週のあと。nextWeek から）。上位と自分の分を S.ldH に残し、自分の牧場の順位を S.ys に書く。返り値は年間総括に出す順位
 function ldClose() {
-  const L = S.ld; if (!L) return null;
+  const L = S.ld, nar = typeof nlClose === 'function' ? nlClose(L ? L.y : S.year) : null;   // 地方のリーディングと表彰（narleading.js）も同じ年を閉じる
+  if (!L) return nar ? { nar } : null;
   const y = L.y, rec = { y, n: L.n, N: {}, mj: L.mj || {}, mt: L.mt || {} };
   const keep = { j: new Set(Object.keys(L.mj || {})), t: new Set(Object.keys(L.mt || {})), o: new Set(['me']), b: new Set(['me']), s: new Set(byStatus('stud').map(h => h.id).concat(mine().filter(h => h.wasStud).map(h => h.id))) };
   for (const [k] of LD_KINDS) {
@@ -64,7 +88,7 @@ function ldClose() {
   S.ldH ||= [];
   S.ldH = S.ldH.filter(x => x.y !== y); S.ldH.push(rec); S.ldH.sort((a, b) => a.y - b.y);
   const me = k => { const x = rec[k].find(r => r[0] === 'me'); return x ? [x[1], rec.N[k]] : null; };
-  const out = { b: me('b'), o: me('o'), N: rec.N.b };
+  const out = { b: me('b'), o: me('o'), N: rec.N.b, nar };
   const ysy = ys(y); ysy.lb = out.b; ysy.lo = out.o;
   return out;
 }
@@ -88,12 +112,14 @@ function ldPack(S0) {
   const out = {};
   if (S0.ld) { out.ld = { ...S0.ld, p: 1 }; for (const k of LD_PK) out.ld[k] = Object.entries(S0.ld[k] || {}).map(([id, a]) => ldRowStr(k, id, a)).join(';'); }
   if (S0.ldH) out.ldH = S0.ldH.map(r => r.p ? r : { ...r, p: 1, ...Object.fromEntries(LD_PK.map(k => [k, (r[k] || []).map(x => ldRowStr(k, x[0], x.slice(1))).join(';')])) });
+  if (typeof nlPack === 'function') Object.assign(out, nlPack(S0));   // 地方のリーディング（narleading.js）
   return out;
 }
 // 読み込んだセーブ（migrate から）。詰めていない形（詰める前のセーブ）はそのまま
 function ldUnpack() {
   if (S.ld && S.ld.p) { const L = { ...S.ld }; delete L.p; for (const k of LD_PK) L[k] = Object.fromEntries(ldRowsOf(k, S.ld[k], 7)); S.ld = L; }
   if (S.ldH) S.ldH = S.ldH.map(r => { if (!r.p) return r; const o = { ...r }; delete o.p; for (const k of LD_PK) o[k] = ldRowsOf(k, r[k], 8).map(([id, a]) => [id, ...a]); return o; });
+  if (typeof nlUnpack === 'function') nlUnpack();   // 地方のリーディング（narleading.js）
 }
 
 // ---- 名前 ----
