@@ -11,7 +11,7 @@
 // - 箱の名前にはこのゲームの置き場（scope）を入れる（同じドメインのほかの置き場の箱を消さない）
 // - 字（Google Fonts）は、使ったものを別の箱に取っておく。はじめて開いたときに読んだ字は、ページが一覧を送ってくる
 'use strict';
-const VERSION = '7e7c8c1d05de';
+const VERSION = '964175136aaf';
 const FILES = [
   ['./', ''],
   ['css/style.css', 'aa75f9a5defe93d31f3d11feb29ebd4e337b5543c1782e5148a2f90a6ddd4174'],
@@ -81,7 +81,7 @@ const FILES = [
   ['js/core/ovssale.js', 'cd13fbfa82bed73f170aa2c70f772306334e1e14a4a646f2495abd7d3f8899bf'],
   ['js/core/consign.js', '090702a130cbaaab762a20f704925fa255c822d89fab79c5783e8967110d74f2'],
   ['js/core/actions.js', '6a4acb65e62c33ae6dff59b31907bc3cc8f70d89cc6959c9a585d1ea9f5ed25f'],
-  ['js/core/save.js', '31f94e679be82968d92d66a02cf29c6a78091ab28d8f33343cba789174171666'],
+  ['js/core/save.js', '241c2c8cf1a9bed328d9151a401d2d88a0a4b90052844d57309f1184b706b5e1'],
   ['js/ui/parts.js', 'e7fee5f44f88fa7e11f968bf9f82f21a036093275dd17e9973c3a23f2a69d520'],
   ['js/ui/app.js', 'a3861b7e8219659956ea2d838245c0f0c536bf2b4ed0b303044284d1f9eb5345'],
   ['js/ui/farm.js', '4551f71cff07a0fcdee7347f72898c71f2326600c6444502f8c8985c60d25b7d'],
@@ -98,11 +98,11 @@ const FILES = [
   ['js/ui/narrecords.js', '5f2d6bc9d241a689de253b4c3ef33eeaa7ca7dfe971e67a0755067c4c6d0187e'],
   ['js/ui/course.js', 'a9c913028d30c80098d50f7de31b3b266cfd8ccdd4dc9aa0a01d0c80f290af4c'],
   ['js/ui/horse.js', '49497089cb9876246c1a442f1f93a92a711bdc29b175a262f6b3f9d4304920e7'],
-  ['js/ui/modal.js', '34570f4a724771bd67e3328660ce020aaa44fc9d652228e3ba6a97938248b01b'],
+  ['js/ui/modal.js', 'fe115fed1c36e397de466a0a79bf4bc7e730617d207c665fd72bafe45f538a78'],
   ['js/ui/replay.js', '3bf63b463a0799b78696553f5bb2070af2d9db8fa66c40445e290b16a08a7374'],
   ['js/ui/fxload.js', 'cc088d0e0d833ebf6924b4d165cae797f232fe9afc29f020b39e1f57d985dd78'],
-  ['js/ui/title.js', 'bbf5445fa42ffc57e9dab4274f2d20b19f52dee9671a2a3fc04e37728c01bba9'],
-  ['js/main.js', '1b7885a04d36af5a9f3a564786b9d99361709d2a8876221e990eaa90d059926c'],
+  ['js/ui/title.js', '52af953943d5d2c470cda8a349443e6be5978c2a1bc1b9dd84b1660c0dc0f3eb'],
+  ['js/main.js', '6ea515617d5ed3dac7d934dddbcb5fc083417e0efafb849406b737f837aa66e7'],
   ['js/ui/racefx/motion.js', 'fd15d57ecbadfc94eb5567e55cf8498d6d452460ff7f2bed906efafdb09868df'],
   ['js/ui/racefx/figures.js', '38b364143481a6f74c4eda9d903f6f09ba6fbbecb07c8a3e0e91e203a16f4a3d'],
   ['js/data/horse-parts.js', 'c718b016f3d989752a412050811e117a8a4d8d01fd0546522ef05f7e287abf8c'],

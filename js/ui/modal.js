@@ -127,10 +127,18 @@ function showSaveSheet() {
       <dl class="ledger">${saveStateRows()}
         <dt>前回の書き出し</dt><dd>${S.ui.lastExport != null ? `${Math.floor(S.ui.lastExport / WEEKS.length)}年${weekLabel(S.ui.lastExport % WEEKS.length)}（ゲームの中の日付）` : 'まだ'}</dd></dl>
       <p class="small muted" style="margin:6px 0 0">「セーブを書き出す」でファイルに残しておくと、ブラウザのデータを消したときや別の場所でも、そのファイルから続けられます。</p>
-      <div class="datarow" style="margin-top:8px"><button class="btn sm primary" type="button" data-a="savenow">いま保存する</button>${fileButtons()}</div>
+      <div class="datarow" style="margin-top:8px"><button class="btn sm primary" type="button" data-a="savenow">いま保存する</button>${fileButtons()}${deskApp && deskApp.state === 'available' ? '<button class="btn sm" type="button" data-a="deskinst" title="Claude のデスクトップアプリに、このゲームを自分のウィンドウとアイコンで入れます（セーブは claude.ai のまま）">デスクトップのアプリにする</button>' : ''}</div>
     </div>
     <div class="sheet-foot"><button class="btn" type="button" data-a="close">閉じる</button></div></div>`);
 }
+
+// 「デスクトップのアプリにする」（save.js の deskInstall。Claude のデスクトップアプリで開いた claude.ai のページだけボタンを出す）の結果
+const DESK_MSG = {
+  installed: 'デスクトップのアプリにしました。アプリのウィンドウでも、claude.ai のセーブから続けられます',
+  cancelled: 'デスクトップのアプリにするのをやめました',
+  unavailable: 'この画面では、デスクトップのアプリにできません',
+  failed: 'デスクトップのアプリにできませんでした',
+};
 
 // 「続きから」で読み込めなかったとき（save.js の loadSave）: 何が読めなかったかと、続ける道（ほかのセーブ・セーブファイル・作り直す）を出す。
 // 読めなかったセーブは消さない（「読めなかったセーブを書き出す」で中身をそのままファイルに残せる）
@@ -171,7 +179,7 @@ function saveAlertHtml(a) {
   const p = (msg, btns) => `<p style="margin:0">${msg}</p><p style="margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px">${btns}</p>`;
   if (a.kind === 'stale') return p('<b>別のタブでこのゲームが保存されました。</b>新しい進みを上書きしないよう、このタブの進みは保存していません。', `${b('svreload', '新しいほうを読み込む', ' primary')}${force('このタブの進みで上書きする')}${exp}`);
   if (a.kind === 'local') {
-    if (a.why === 'newer') return p(`<b>${esc(LOCAL_MSG.newer)}</b>`, `${b('svreload', '読み込み直す', ' primary')}${exp}`);
+    if (a.why === 'newer' || a.why === 'idb') return p(`<b>${esc(LOCAL_MSG[a.why])}</b>`, `${b('svreload', '読み込み直す', ' primary')}${exp}`);
     const cOk = store.st.cloud && store.st.cloud.ok && !store.lock.save, l = store.st.local;
     return p(`<b>${esc(LOCAL_MSG[a.why] || LOCAL_MSG.error)}。</b>${cOk ? 'claude.ai には保存しています。' : `${l && l.okLabel ? `このブラウザに残っているのは ${esc(l.okLabel)} のセーブで、` : ''}このまま閉じると、それより後の進みは残りません。セーブを書き出してください。`}`, `${exp}${more}${off}`);
   }

@@ -166,6 +166,8 @@ const ACT = {
   savenow: async () => { const r = await saveNow(); if (r.msg) toast(r.msg, r.ok ? '' : 'bad'); if (S) showSaveSheet(); },
   // 保存できないときの知らせ（modal.js の saveAlertUpdate）: 読み込み直す・このタブの進みで上書きする・知らせを閉じる
   svreload: () => { try { window.location.reload(); } catch (e) { toast('ページを読み込み直してください', 'bad'); } },
+  // デスクトップのアプリにする（「セーブ」の画面。save.js の deskInstall はクリックのうちに request を呼ぶ）
+  deskinst: el => { deskInstall().then(r => { toast(DESK_MSG[r] || DESK_MSG.failed, r === 'installed' || r === 'cancelled' ? '' : 'bad'); if (r === 'installed') el.remove(); }); },
   svforce: async () => { const r = await saveOverwrite(); toast(r && (r.local === 'ok' || r.local === 'same') ? 'このタブの進みで上書きしました' : 'まだ保存できていません（「セーブ」でくわしく見られます）', r && (r.local === 'ok' || r.local === 'same') ? '' : 'bad'); },
   svhide: () => hideSaveAlert(),
   // 読み込めなかったとき（modal.js の showLoadFail）: ライバルの世界を作り直して続ける・読めなかった中身を書き出す

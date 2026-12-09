@@ -6,7 +6,11 @@
 // 1: 前の形（自分のセーブとライバルを別々に書いていた。このブラウザの LS_KEY・LS_RV、claude.ai の save・rivals）。読むだけで、新しい形に書けたら消す。
 // fmt がこれより大きいセーブは、新しい版のゲームが書いたもの: 読み込まず、その場所には書かない（古いタブや古い版が新しいセーブを上書きしないように）。
 // 3: ライバルの組の全部の文書の戦績を列の形で書く（rvHistOut。2026年12月、JRA の1世代を1000頭にしたとき）。前の版のゲームが読むと戦績が消えるので、版を上げて読ませない
+// 次に中身の形を上げるときは5にし、LOCAL_FMT も SAVE_FMT より大きく保つ（4はこのブラウザの見出しで使った）
 const SAVE_FMT = 3;
+// LOCAL_FMT: このブラウザの見出し（LS2 の full・save・tip）の形の版。4: 組の全部を IndexedDB に置く形（idb の形。下の「このブラウザの大きな置き場」）で書いた見出し。
+// 中身の形は SAVE_FMT のまま（claude.ai の見出しとセーブファイルは3のまま）。前の版のゲーム（3まで）は、見出しの4を「新しい版」と見て、このブラウザのセーブを読まず書かない
+const LOCAL_FMT = 4;
 const LS_KEY = 'hizume-keifu-save-v1', LS_RV = 'hizume-keifu-rivals-v1';
 // full: 組の全部（自分のセーブとライバルの全部。縮めて書く）。save: 自分のセーブとライバルの差分（full からの。縮めずにすぐ書く）。
 // tip: いちばん新しく書いた版の at と、含んでいる claude.ai の版（base）。別のタブが書いたかを見分ける小さな項目
@@ -34,7 +38,7 @@ function slotSet(sl) {
 // remote・remoteRv・localRv: 前の形のセーブ（claude.ai の save・rivals と、このブラウザの LS_RV を戻したもの）。
 // cloud: claude.ai の新しい形（sv・full: 読んだ中身。svAt・fullAt: いまある版の at で、書く前に確かめる。retry: 失敗のあと次に試す時刻。
 // tried: 目次ごとの、書く途中で失敗した版の at の並び（前に書けたときから。目次だけは書けていたら、次はそれも自分の版とみる。tip にも書いて、開き直しても使う）。
-// local: このブラウザ（at: いまある版の at（tip）、fullAt: 組の全部の at、quotaWk: 組の全部が入りきらなかった週）。
+// local: このブラウザ（at: いまある版の at（tip）、fullAt: 組の全部の at、quotaWk: 組の全部が入りきらなかった週、need: セーブの中身が IndexedDB にある（見出しの idb））。
 // bases: ライバルの差分の元（このブラウザ・claude.ai それぞれの、いま置いてある組の全部。ふだんは同じもの）。
 // stale: 別のタブがこのブラウザに新しく書いた（このタブは保存をやめる）。st: 最後の保存の結果（{ local, cloud }。画面に出す）。wk: 最後に保存した週（週が進んだらすぐ書く）
 const store = { db: null, uid: null, gen: 0, lock: {}, ready: false, resetPending: false, loadedAt: 0, baseAt: 0, savedAt: 0, lastAt: 0,
@@ -47,13 +51,13 @@ const basesReset = () => { store.bases = { local: null, cloud: null }; store.clo
 // claude.ai に書きかけた版（目次ごとの tried をまとめたもの）。tip に書いておく（saveChoice）
 const triedAll = () => [...(store.cloud.tried[CLOUD2.save] || []), ...(store.cloud.tried[CLOUD2.full] || [])];
 // tip を書く: at・含む claude.ai の版（base）と、書きかけた版（tried。あるときだけ）
-const tipPut = (at, base) => { const tr = triedAll(); return tipWrite({ at, base, ...(tr.length ? { tried: tr } : {}) }); };
+const tipPut = (at, base) => { if (store.lock.local) return false; const tr = triedAll(); return tipWrite({ at, base, ...(tr.length ? { tried: tr } : {}) }); };
 const LOCK_MSG = {
   zip: 'このブラウザでは claude.ai のセーブを読めないため、claude.ai には保存しません（このブラウザには保存します）',
   broken: 'claude.ai のセーブの中身がそろっていないため、今回は claude.ai に保存しません（このブラウザには保存します）',
   error: 'claude.ai のセーブを読めなかったため、今回は claude.ai に保存しません（このブラウザには保存します）',
   stale: 'claude.ai に、別の端末かタブで進めた新しいセーブがあります。上書きしないよう、claude.ai には保存しません。ページを読み込み直すと、どちらで続けるか選べます',
-  quota: 'claude.ai の保存場所が上限（このページ全体で25,000文書）に達したため、claude.ai に保存できません（このブラウザには保存します）',
+  quota: 'claude.ai の保存場所が上限（このページ全体で25,000文書か100MB）に達したため、claude.ai に保存できません（このブラウザには保存します）',
   newer: 'claude.ai に、新しい版のゲームで保存したセーブがあります。上書きしないよう、claude.ai には保存しません。ページを読み込み直してください',
 };
 const LOCAL_MSG = {
@@ -61,6 +65,7 @@ const LOCAL_MSG = {
   blocked: 'このブラウザでは保存できません（プライベートブラウズや、サイトのデータを残さない設定のとき）',
   newer: 'このブラウザに、新しい版のゲームで保存したセーブがあります。上書きしないよう、このブラウザには保存しません。ページを読み込み直してください',
   error: 'このブラウザへの保存に失敗しました',
+  idb: 'このブラウザのセーブは IndexedDB にありますが、今回は開けませんでした。上書きしないよう、このブラウザには保存しません。ページを読み込み直してください',
 };
 const nextAt = () => (store.lastAt = Math.max(Date.now(), store.lastAt + 1));   // 版の at（同じ時刻の版を作らない）
 
@@ -76,11 +81,11 @@ const BLOB_CHUNK = 200000;
 const canZip = () => typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
 const b64of = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
 const u8of = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-async function gzText(text) {
-  const out = new Response(new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip')));
-  return b64of(new Uint8Array(await out.arrayBuffer()));
-}
-const gunzipText = b64 => new Response(new Blob([u8of(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+// gzBytes・gunzipBytes: 縮めたバイト（Uint8Array）のまま（このブラウザの IndexedDB に置く分）。gzText・gunzipText: base64 の字（localStorage・claude.ai・セーブファイル）
+const gzBytes = async text => new Uint8Array(await new Response(new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+async function gzText(text) { return b64of(await gzBytes(text)); }
+const gunzipBytes = u8 => new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+const gunzipText = b64 => gunzipBytes(u8of(b64));
 // 前の形（v3）の書き終えなかった版。いまの形は決まった場所に書くので増えないが、前の版の残りを片づける
 const LS_PEND = 'hizume-keifu-pending-v1', PEND_GRACE = 10 * 60 * 1000;
 const pendGet = () => { try { const a = JSON.parse(localStorage.getItem(LS_PEND)); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -163,24 +168,32 @@ async function getBlob(db, uid, name, opt = {}) {
 const isQuota = e => !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
 function lsRead(key) {
   let s; try { s = localStorage.getItem(key); } catch (e) { return null; }
+  return lsParse(s);
+}
+function lsParse(s) {
   if (s == null) return null;
   const i = s.indexOf('\n'); let head = null;
   if (i > 0) { try { head = JSON.parse(s.slice(0, i)); } catch (e) { head = null; } }
   return head && typeof head.at === 'number' ? { head, body: s.slice(i + 1) } : null;
 }
+// 見出しの JSON の Latin-1 の外の字（日本語の label など）を \uXXXX で書く（JSON.parse はそのまま戻す）。iPhone（WebKit）の localStorage は、
+// 項目に1字でもそういう字があると項目の全部を1字2バイトで数えるので、縮めた base64 の組の全部が倍の大きさに数えられていた
+const asciiJson = o => JSON.stringify(o).replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 // 'ok' か、書けなかった理由（'quota' | 'blocked'）。書けなかったときは前の中身がそのまま残る（setItem は1度に置き換わる）
 function lsPut(key, head, body) {
-  try { localStorage.setItem(key, `${JSON.stringify(head)}\n${body}`); return 'ok'; } catch (e) { return isQuota(e) ? 'quota' : 'blocked'; }
+  try { localStorage.setItem(key, `${asciiJson(head)}\n${body}`); return 'ok'; } catch (e) { return isQuota(e) ? 'quota' : 'blocked'; }
 }
-// 中身を戻して確かめ、[自分のセーブ, ライバル] に分ける。壊れていれば例外
+// 中身を戻して確かめ、[自分のセーブ, ライバル] に分ける。壊れていれば例外。body: 字（localStorage。enc 'gz' は base64）か、縮めたバイト（IndexedDB の Uint8Array）
 async function lsText(it) {
-  const text = it.head.enc === 'gz' ? await gunzipText(it.body) : it.body;
-  if (text.length !== it.head.n || fnv(text) !== it.head.sum) throw Object.assign(new Error('このブラウザのセーブが壊れています'), { code: 'broken' });
+  const b = it.body, text = it.head.enc === 'gz' ? await (typeof b === 'string' ? gunzipText(b) : gunzipBytes(b)) : b;
+  if (typeof text !== 'string' || text.length !== it.head.n || fnv(text) !== it.head.sum) throw Object.assign(new Error('このブラウザのセーブが壊れています'), { code: 'broken' });
   const i = text.indexOf('\n');
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + 1)];
 }
-const tipRead = () => { try { const s = localStorage.getItem(LS2.tip); if (s == null) return { o: null }; const o = JSON.parse(s); return { o: o && typeof o.at === 'number' ? o : null }; } catch (e) { return { o: null, err: true }; } };
-const tipWrite = o => { try { localStorage.setItem(LS2.tip, JSON.stringify({ fmt: SAVE_FMT, ...o })); return true; } catch (e) { return false; } };
+// key: 組の tip（ふだんはいまの組。起動のときの片づけ blobTidy は両方の組を見る）
+const tipRead = (key = LS2.tip) => { try { const s = localStorage.getItem(key); if (s == null) return { o: null }; const o = JSON.parse(s); return { o: o && typeof o.at === 'number' ? o : null }; } catch (e) { return { o: null, err: true }; } };
+// idb の形（IndexedDB を開けた・セーブの中身が IndexedDB にある）では fmt を LOCAL_FMT にする（前の版のゲームは「新しい版」と見て、このブラウザには書かない）
+const tipWrite = o => { try { localStorage.setItem(LS2.tip, JSON.stringify({ fmt: BLOB || store.local.need ? LOCAL_FMT : SAVE_FMT, ...o })); return true; } catch (e) { return false; } };
 function lsRemove(...keys) { for (const k of keys) { try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } } }
 // 前の形の自分のセーブ（読むだけ）
 function lsGet() { try { const s = localStorage.getItem(LS_KEY); const o = s ? JSON.parse(s) : null; return o && o.data ? o : null; } catch (e) { return null; } }
@@ -188,8 +201,200 @@ function lsGet() { try { const s = localStorage.getItem(LS_KEY); const o = s ? J
 function localState() {
   const F = lsRead(LS2.full), D = lsRead(LS2.save), t = tipRead().o;
   store.local.at = t ? t.at : null; store.local.fullAt = F ? F.head.at : null;
-  if ([F && F.head, D && D.head, t].some(h => h && h.fmt > SAVE_FMT)) store.lock.local = 'newer';
-  else if (store.lock.local === 'newer') delete store.lock.local;
+  localLock(F, D, t);
+}
+// このブラウザに書けるか（localState と、IndexedDB を開けたかが分かったとき blobInit。at は触らない）。
+// 新しい版の形（見出しか tip の fmt が LOCAL_FMT より大きい）があれば 'newer'。セーブの中身が IndexedDB にある（見出しの idb）のに今回は開けなかったら 'idb'
+function localLock(F = lsRead(LS2.full), D = lsRead(LS2.save), t = tipRead().o) {
+  store.local.need = !!(F && F.head.idb || D && D.head.idb);
+  if ([F && F.head, D && D.head, t].some(h => h && h.fmt > LOCAL_FMT)) store.lock.local = 'newer';
+  else if (store.local.need && blobState === 'off') store.lock.local = 'idb';
+  else if (store.lock.local === 'newer' || store.lock.local === 'idb') delete store.lock.local;
+}
+
+// ---- このブラウザの大きな置き場（IndexedDB）----
+// localStorage は1つのサイトで5MBほど。iPhone（WebKit）は、項目に1字でも Latin-1 の外の字（日本語）があると、その項目の全部を1字2バイトで数える。
+// 10年の世界の組の全部（縮めて約270〜290万字）は見出しの日本語のせいで約5.6MBに数えられ、入らなかった（推し量り。端末では確かめていない）。
+// そこで IndexedDB を開けたら（idb の形）、組の全部は IndexedDB に縮めたバイトのまま置き、localStorage には tip・見出し・すぐ書く差分（localSync）だけを置く。
+// 開けない端末（IndexedDB のないブラウザ・開けない設定）は、今までどおり localStorage だけ（ls の形）。
+//   IndexedDB（db IDB_NAME・store IDB_STORE。鍵は文字）:
+//     <組>/full/<at>: 組の全部。gzip のバイト（Uint8Array）。縮められないブラウザでは字のまま。版ごとに鍵が違う（書き終えて見出しを替えるまで、前の版が残る）
+//     <組>/j/<at>: 差分の中身（起動のときに localStorage から移したもの。字）
+//   localStorage: LS2.full は見出しだけ（idb: 1。中身は full/<見出しの at>）。LS2.save はすぐ書く差分（見出しと中身。起動のときに中身を移すと、見出しだけで idb: 1）。
+//   見出しの enc・n・sum は今と同じ（中身を戻して確かめる）。組の全部の見出しの prev: 1つ前の組の全部の at（片づけで残す）
+// 書く順: 中身を IndexedDB に書き終えてから（transaction の complete）、localStorage の見出しを替える。1つ前の版は見出しの prev として残し、それより前の版は、見出しを替えてしばらくたってから消す（blobPrune。
+// localStorage はあとからまとめてディスクに書くので、端末ごと落ちると少し前の見出しに戻りうる。そのときも見出しの指す中身が残るように）
+const IDB_NAME = 'hizume-keifu', IDB_STORE = 'blobs';
+// 待つ時間（ミリ秒）。open: 開けなければ1回だけ開き直す（iOS で最初の open が返らないことがある）。write・read: 返らなければ失敗にして接続を捨てる（保存や「続きから」が止まらないように）
+const BLOB_MS = { open: 3000, write: 20000, read: 5000 };
+// move: その組の tip がこれより前のときだけ、起動のときに移して片づける（別のタブがいま遊んでいるかもしれない組には触らない。localStorage はタブごとに写しを持ち、
+// ほかのタブの書き込みは少し遅れて届くので、確かめてから書いても負けることがある）。prune: これより新しい項目は消さない。wait: 組の全部を書いてから片づけるまで
+const BLOB_AGE = { move: 5 * 60e3, prune: 10 * 60e3, wait: 60e3 };
+// BLOB: 開けた置き場（blobWrap したもの。null は ls の形）。blobState: 'wait'（開いているところ）| 'on' | 'off'。blobReady: 開けたかが分かるまで（移すのは待たない）
+let BLOB = null, blobState = 'off', blobReady = Promise.resolve();
+let blobOpen = () => idbBlob(IDB_NAME);   // テストが差し替える（テストのページでは本物の db を開かない）
+const blobKey = (sl, kind, at) => `${sl}/${kind}/${at}`, blobAt = k => +k.slice(k.lastIndexOf('/') + 1);
+const blobSame = (a, b) => {
+  if (typeof a === 'string' || typeof b === 'string') return a === b;
+  if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+// IndexedDB を開く（開けない・時間切れは null。時間切れのあとで開けた接続は閉じる）
+function idbOpen(name) {
+  return new Promise(res => {
+    let done = false, tm = 0;
+    const fin = db => { if (done) { if (db) { try { db.close(); } catch (e) { /* 閉じてある */ } } return; } done = true; clearTimeout(tm); res(db); };
+    tm = setTimeout(() => fin(null), BLOB_MS.open);
+    try {
+      const rq = indexedDB.open(name, 1);
+      rq.onupgradeneeded = () => { const db = rq.result; if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE); };
+      rq.onsuccess = () => fin(rq.result);
+      rq.onerror = e => { if (e && e.preventDefault) e.preventDefault(); fin(null); };
+    } catch (e) { fin(null); }
+  });
+}
+// IndexedDB の置き場: { get, put, add（同じ鍵があれば失敗）, del, keys（鍵の頭で並べる）, reset（接続を捨てる） }。null: indexedDB がない・開けない。
+// 1つの操作が1つの transaction で、書くのは complete で済む（durability 'strict'）。値は字か Uint8Array。
+// 接続が死んでいたら（Safari は裏に回ると切れることがある: InvalidStateError・UnknownError）、開き直して1回だけやり直す
+async function idbBlob(name) {
+  try { if (typeof indexedDB === 'undefined' || !indexedDB) return null; } catch (e) { return null; }
+  let db = await idbOpen(name) || await idbOpen(name), opening = null;
+  if (!db) return null;
+  const watch = d => { d.onclose = () => { if (db === d) db = null; }; d.onversionchange = () => { try { d.close(); } catch (e) { /* 閉じてある */ } if (db === d) db = null; }; return d; };
+  const drop = d => { if (d && db === d) { try { d.close(); } catch (e) { /* 閉じてある */ } db = null; } };
+  watch(db);
+  const conn = async () => {
+    if (db) return db;
+    opening ||= idbOpen(name).then(d => { opening = null; if (d) db = watch(d); return d; });
+    const d = await opening;
+    if (!d) throw Object.assign(new Error('IndexedDB を開けません'), { code: 'closed' });
+    return d;
+  };
+  const run = async (mode, fn) => {
+    for (let k = 0; ; k++) {
+      const d = await conn();
+      try {
+        return await new Promise((res, rej) => {
+          const tx = mode === 'readwrite' ? d.transaction(IDB_STORE, mode, { durability: 'strict' }) : d.transaction(IDB_STORE, mode);
+          const rq = fn(tx.objectStore(IDB_STORE)); let out;
+          const err = () => { try { return rq.error || tx.error; } catch (e) { return tx.error; } };
+          rq.onsuccess = () => { out = rq.result; };
+          tx.oncomplete = () => res(out);
+          tx.onerror = tx.onabort = () => rej(err() || new DOMException('IndexedDB の操作が取り消されました', 'AbortError'));
+        });
+      } catch (e) {
+        if (k || !e || (e.name !== 'InvalidStateError' && e.name !== 'UnknownError')) throw e;
+        drop(d);
+      }
+    }
+  };
+  return {
+    get: k => run('readonly', s => s.get(k)).then(v => v === undefined ? null : v),
+    put: (k, v) => run('readwrite', s => s.put(v, k)).then(() => true),
+    add: (k, v) => run('readwrite', s => s.add(v, k)).then(() => true),
+    del: k => run('readwrite', s => s.delete(k)).then(() => true),
+    keys: p => run('readonly', s => s.getAllKeys(IDBKeyRange.bound(p, p + String.fromCharCode(0xffff)))).then(a => (a || []).map(String)),
+    reset: () => drop(db),
+  };
+}
+// 操作ごとに待つ時間を限る（返らなければ code 'timeout' で失敗にし、接続を捨てる。次の操作で開き直す）
+function blobWrap(B) {
+  const lim = (ms, f) => new Promise((res, rej) => {
+    const tm = setTimeout(() => { try { if (B.reset) B.reset(); } catch (e) { /* 捨てた */ } rej(Object.assign(new Error('IndexedDB の返事がありません'), { code: 'timeout' })); }, ms);
+    Promise.resolve().then(f).then(v => { clearTimeout(tm); res(v); }, e => { clearTimeout(tm); rej(e); });
+  });
+  return {
+    get: k => lim(BLOB_MS.read, () => B.get(k)), keys: p => lim(BLOB_MS.read, () => B.keys(p)), del: k => lim(BLOB_MS.read, () => B.del(k)),
+    put: (k, v) => lim(BLOB_MS.write, () => B.put(k, v)), add: (k, v) => lim(BLOB_MS.write, () => B.add(k, v)),
+  };
+}
+// 見出しの指す中身を読む（idb の形）。読めないときは例外（「続きから」が理由を出す）: 中身がない code 'missing'、今回は開けない code 'idb'。
+// 返事がない（code 'timeout'）・取り消された（AbortError など）も、そのまま例外（読み込み直せば読めることがある）
+async function blobGet(sl, kind, at) {
+  if (blobState === 'wait') await blobReady;
+  if (!BLOB) throw Object.assign(new Error(LOCAL_MSG.idb), { code: 'idb' });
+  const v = await BLOB.get(blobKey(sl, kind, at));
+  if (v == null) throw Object.assign(new Error('このブラウザのセーブの中身（IndexedDB）が見つかりません'), { code: 'missing' });
+  return v;
+}
+// 起動のとき（initStore）: IndexedDB を開き、開けたら idb の形にする。移すのと片づけ（blobTidy）は待たずに裏で
+async function blobInit() {
+  blobState = 'wait';
+  let B = null; try { B = await blobOpen(); } catch (e) { B = null; }
+  BLOB = B ? blobWrap(B) : null; blobState = BLOB ? 'on' : 'off';
+  // タイトルなら出し直す。遊んでいる途中は at を読み直さない（読み直すと、別のタブが書いたことに気づけなくなる）
+  if (!S) { localState(); const slot = typeof $ === 'function' && $('#cont-slot'); if (slot && typeof contHtml === 'function') slot.innerHTML = contHtml(); }
+  else localLock();
+  if (typeof saveAlertUpdate === 'function') saveAlertUpdate();
+  if (BLOB) blobTidy();
+}
+// どちらの組も: localStorage の組の全部を移し（blobMigrate）、差分の中身を移し（journalMove）、使わない項目を消す（blobPrune）。BLOB_AGE.move より前に書いた組だけ
+async function blobTidy() {
+  for (const sl of Object.keys(SLOTS)) {
+    try {
+      const t = tipRead(SLOTS[sl].ls.tip).o;
+      if (t && Date.now() - t.at < BLOB_AGE.move) continue;
+      await blobMigrate(sl); await journalMove(sl); await blobPrune(sl);
+    } catch (e) { /* 次に開いたときにもう一度 */ }
+  }
+}
+// localStorage の組の全部（ls の形）を IndexedDB に移す。書いて読み戻し、同じと確かめてから見出しを替える（localStorage の中身はそこで1度に消える）。
+// at は変えないので、その組の差分（fullAt）も、移す前から開いていたタブの覚えもそのまま使える。見出しを替える前に閉じても、localStorage の組の全部がそのまま残る。
+// 壊れた組の全部も中身のまま移す（localStorage に残すと場所をふさぐ。見出しの n・sum は元のままなので、読むと今までどおり「壊れています」と出て、書き出しにも入る）
+async function blobMigrate(sl) {
+  const K = SLOTS[sl].ls, B = BLOB; let raw, tip0; try { raw = localStorage.getItem(K.full); tip0 = localStorage.getItem(K.tip); } catch (e) { return; }
+  const F = lsParse(raw);
+  if (!B || !F || F.head.idb || F.head.fmt > SAVE_FMT) return;
+  let v = F.body;
+  if (F.head.enc === 'gz') { try { v = u8of(F.body); } catch (e) { v = F.body; } }   // base64 として読めなければ字のまま（読むときは今と同じ道）
+  const key = blobKey(sl, 'full', F.head.at);
+  await B.put(key, v);
+  if (!blobSame(await B.get(key), v)) return;
+  if (localStorage.getItem(K.full) !== raw) return;   // あいだに別のタブが書いた（次に開いたときにもう一度）
+  if (lsPut(K.full, { ...F.head, fmt: LOCAL_FMT, idb: 1 }, '') === 'ok') tipLift(K.tip, tip0);
+}
+// 移したあと（見出しを版4にした）: tip が tip0 のままなら、同じ中身で版だけ LOCAL_FMT にして書き直す（at は変えないので、遊んでいるタブは止まらない）。
+// 前の版のゲームは tip の storage の知らせしか見ないので、開いたままの前の版のタブも、これで localState を読み直して「新しい版」になる
+function tipLift(key, tip0) {
+  try {
+    const t = tip0 == null ? null : JSON.parse(tip0);
+    if (t && typeof t.at === 'number' && (t.fmt || 0) < LOCAL_FMT && localStorage.getItem(key) === tip0) localStorage.setItem(key, JSON.stringify({ ...t, fmt: LOCAL_FMT }));
+  } catch (e) { /* 書けなくても、見出しは版4なので、読み直したタブは止まる */ }
+}
+// 差分の中身を IndexedDB に移し、localStorage には見出しだけを残す（起動のとき。遊んでいない組の差分が localStorage をふさがないように）。
+// 遊んでいるあいだは localSync が差分の全部を localStorage に書き直すので、保存のたびに移しても遊んでいる組の大きさは変わらない（だから起動のときだけ）
+async function journalMove(sl) {
+  const K = SLOTS[sl].ls, B = BLOB; let s, tip0; try { s = localStorage.getItem(K.save); tip0 = localStorage.getItem(K.tip); } catch (e) { return; }
+  const D = lsParse(s);
+  if (!B || !D || D.head.idb || D.head.fmt > LOCAL_FMT) return;
+  const key = blobKey(sl, 'j', D.head.at);
+  await B.put(key, D.body);
+  if (!blobSame(await B.get(key), D.body)) return;
+  if (localStorage.getItem(K.save) !== s || localStorage.getItem(K.tip) !== tip0) return;   // あいだに別のタブが書いた
+  if (lsPut(K.save, { ...D.head, fmt: LOCAL_FMT, idb: 1 }, '') === 'ok') tipLift(K.tip, tip0);
+}
+// 使わない項目を消す。localStorage の見出し（組の全部の at と prev、差分の at と fullAt）が指すものと、BLOB_AGE.prune より新しいもの
+// （別のタブが移している・書いている途中のもの）は残す。v74 のやり直しや、開けなかった回のやり直しで残った項目もここで消える（組の全部は、その組に次に書いたあとで）。消せなくても何も言わない。
+// 見出しを読めない・壊れているときは、残すものが分からないので何も消さない。組の全部の見出しがないときは full/ を消さない（localStorage だけが消えた回に、唯一の中身を消さない）
+async function blobPrune(sl) {
+  const B = BLOB; if (!B) return;
+  const K = SLOTS[sl].ls; let fs, ds; try { fs = localStorage.getItem(K.full); ds = localStorage.getItem(K.save); } catch (e) { return; }
+  const F = lsParse(fs), D = lsParse(ds), old = Date.now() - BLOB_AGE.prune;
+  if ((fs != null && !F) || (ds != null && !D)) return;
+  const keep = new Set([F && F.head.at, F && F.head.prev, D && D.head.at, D && D.head.fullAt].filter(x => typeof x === 'number'));
+  for (const kind of F ? ['full', 'j'] : ['j']) for (const k of await B.keys(`${sl}/${kind}/`)) { const at = blobAt(k); if (!keep.has(at) && at < old) await B.del(k).catch(() => {}); }
+}
+// 組の全部を書いたあと、BLOB_AGE.wait たってから片づける（それまでに localStorage の見出しの書き換えがディスクに届く）
+const blobPruneT = {};
+const blobPruneLater = sl => { clearTimeout(blobPruneT[sl]); blobPruneT[sl] = setTimeout(() => { blobPrune(sl).catch(() => {}); }, BLOB_AGE.wait); };
+// やり直したとき: その組の項目のうち、やり直したときまでの版（at ≦ cut）を消す（やり直したあとに始めたゲームの項目は残す）
+async function blobClear(sl, cut) {
+  try {
+    if (blobState === 'wait') await blobReady;
+    const B = BLOB; if (!B) return;
+    for (const kind of ['full', 'j']) for (const k of await B.keys(`${sl}/${kind}/`)) if (blobAt(k) <= cut) await B.del(k);
+  } catch (e) { /* 残った項目は誰も指さないので、あとの片づけで消える */ }
 }
 
 // 自分のセーブがとても大きくなったら、子のいない引退馬を外す（ブラウザの保存場所は1つのサイトで5MBほど。ライバルの分も残す）。
@@ -517,27 +722,46 @@ function localSync(g) {
   if (!v.delta || store.local.fullAt !== v.base) return 'later';
   if (store.local.same && store.local.same.own === g.own && store.local.same.delta === v.delta && store.local.same.fullAt === v.base) return 'same';
   const body = `${g.own}\n${v.delta}`;
-  const r = lsPut(LS2.save, genHead(g, 'save', { fullAt: v.base, enc: 'raw', n: body.length, sum: fnv(body) }), body);
+  const r = lsPut(LS2.save, genHead(g, 'save', { ...(BLOB ? { fmt: LOCAL_FMT } : {}), fullAt: v.base, enc: 'raw', n: body.length, sum: fnv(body) }), body);   // idb の形でも localStorage にすぐ書く（閉じても、その週を失わない）
   if (r !== 'ok') return r;
   if (tipPut(g.at, tipBase(g))) store.local.at = g.at;
   store.local.same = { own: g.own, delta: v.delta, fullAt: v.base };
   return 'ok';
 }
-// このブラウザに組の全部を縮めて書く（差分の項目は消す。前の形の写しも消す）。書く前に、このあとに新しい版を書いていないかも確かめる
+// このブラウザに組の全部を縮めて書く（差分の項目は消す。前の形の写しも消す）。書く前に、このあとに新しい版を書いていないかも確かめる。
+// idb の形: 中身を IndexedDB の新しい鍵（full/<g.at>）に書き終えてから、もう一度確かめて localStorage の見出しを替える。
+// 1つ前の版は見出しの prev として残し、それより前の版と使わない差分の中身は blobPruneLater の片づけで消す
 async function localFull(g, text, at0) {
   if (store.lock.local) return store.lock.local;
   if (store.local.quotaWk === g.wk && !g.force) return 'quota';   // 同じ週に入りきらなかった: 縮め直さない（重いので）。週が変われば試す
+  if (blobState === 'wait') { await blobReady; if (store.lock.local) return store.lock.local; }   // IndexedDB を開いているところ: どちらの形か分かるまで待つ
+  const B = BLOB, sl = SLOT;
   let body = text, enc = 'raw';
-  if (canZip()) { try { body = await gzText(text); enc = 'gz'; } catch (e) { body = text; enc = 'raw'; } }
-  if (!g.alive()) return 'skip';
-  if (store.local.at !== at0) return 'later';   // 縮めているあいだに、このタブがもっと新しい版を書いた（その版の保存で書く）
-  const t = tipRead(); if (t.err) return 'blocked';
-  if ((t.o ? t.o.at : null) !== store.local.at) { markStale(t.o ? t.o.at : null); return 'stale'; }
-  const r = lsPut(LS2.full, genHead(g, 'full', { enc, n: text.length, sum: fnv(text) }), body);
+  if (canZip()) { try { body = B ? await gzBytes(text) : await gzText(text); enc = 'gz'; } catch (e) { body = text; enc = 'raw'; } }
+  // このタブの版と tip を確かめる（縮めているあいだ・IndexedDB に書いているあいだに、このタブか別のタブが書いていないか）
+  const check = () => {
+    if (!g.alive()) return 'skip';
+    if (store.local.at !== at0) return 'later';   // このタブがもっと新しい版を書いた（その版の保存で書く）
+    const t = tipRead(); if (t.err) return 'blocked';
+    if ((t.o ? t.o.at : null) !== store.local.at) { markStale(t.o ? t.o.at : null); return 'stale'; }
+    return null;
+  };
+  let bad = check(); if (bad) return bad;
+  const head = genHead(g, 'full', { enc, n: text.length, sum: fnv(text) });
+  if (B) {
+    const F0 = lsRead(LS2.full);
+    Object.assign(head, { fmt: LOCAL_FMT, idb: 1 }); if (F0 && F0.head.at !== g.at) head.prev = F0.head.at;
+    try { await B.add(blobKey(sl, 'full', g.at), body); }   // add: 同じ鍵（同じミリ秒の別のタブ）があれば書かない
+    catch (e) { if (isQuota(e)) { store.local.quotaWk = g.wk; return 'quota'; } return 'error'; }
+    bad = check(); if (bad) return bad;   // やめたときに書いた項目は、誰も指さないので片づけで消える
+  }
+  const r = lsPut(LS2.full, head, B ? '' : body);
   if (r !== 'ok') { if (r === 'quota') store.local.quotaWk = g.wk; return r; }
   store.local.fullAt = g.at; store.local.quotaWk = null; store.local.same = null;
   lsRemove(LS2.save, LS_KEY, LS_RV);   // 組の全部のほうが新しいので差分はいらない。前の形の写しは、新しい形に書けたので消す（場所をあける）
+  if (B) store.local.need = true;
   if (tipPut(g.at, tipBase(g))) store.local.at = g.at;
+  if (B) blobPruneLater(sl);
   return 'ok';
 }
 // claude.ai に書く。'ok' | 'same' | 'stale' | 'newer' | 'quota' | 'error' | 'skip'。
@@ -632,7 +856,7 @@ async function runFlush() {
   } finally { flushLoop = null; }
 }
 // 保存の結果を覚えて、画面の知らせを出し直す。うまくいっていたのが失敗に変わったとき（とその逆）は、そのたびに知らせる
-const LOCAL_BAD = ['quota', 'blocked', 'error', 'newer'], CLOUD_BAD = ['quota', 'error', 'stale', 'newer'];
+const LOCAL_BAD = ['quota', 'blocked', 'error', 'newer', 'idb'], CLOUD_BAD = ['quota', 'error', 'stale', 'newer'];
 function saveStatus(res) {
   const was = store.st, now = Date.now();
   const lOk = res.local === 'ok' || res.local === 'same', cOk = res.cloud === 'ok' || res.cloud === 'same';
@@ -717,7 +941,7 @@ function saveChoice(l, r) {
 function localCands() {
   const out = [], F = lsRead(LS2.full), D = lsRead(LS2.save), t = tipRead().o;
   const f = F && F.head, d = D && D.head;
-  if ([f, d, t].some(h => h && h.fmt > SAVE_FMT)) out.push({ k: 'local', src: 'local', newer: true, at: Math.max(...[f, d, t].filter(Boolean).map(h => h.at)), label: (d || f || {}).label || '' });
+  if ([f, d, t].some(h => h && h.fmt > LOCAL_FMT)) out.push({ k: 'local', src: 'local', newer: true, at: Math.max(...[f, d, t].filter(Boolean).map(h => h.at)), label: (d || f || {}).label || '' });
   else if (f) {
     const h = d && d.fullAt === f.at && d.at > f.at ? d : f, base = t && t.at === h.at ? Math.max(t.base || 0, h.base || 0) : h.base || 0;
     out.push({ k: 'local', src: 'local', fmt: 2, at: h.at, base, tried: t && t.at === h.at ? t.tried || [] : [], label: h.label, read: readLocal2 });
@@ -753,12 +977,18 @@ function pairOf(src, fh, fOwn, fRv, dh, dText) {
   if (dh && dText != null) { const [own, delta] = split2(dText); Object.assign(out, { at: dh.at, own, rv: { key: dh.key, wk: dh.wk, at: dh.at, data: fRv, delta }, alt: full }); }
   return out;
 }
+// 見出しが idb の形なら、中身は IndexedDB から（はじめに見出しと localStorage の中身を手に持つので、読んでいるあいだに移されても困らない）
 async function readLocal2() {
-  const F = lsRead(LS2.full), D = lsRead(LS2.save);
+  const sl = SLOT, F = lsRead(LS2.full), D = lsRead(LS2.save);
   if (!F) throw Object.assign(new Error('このブラウザのセーブが見つかりません'), { code: 'broken' });
-  const [own, rv] = await lsText(F), h = F.head, useD = D && D.head.fullAt === h.at && D.head.at > h.at;
+  const h = F.head, [own, rv] = await lsText(h.idb ? { head: h, body: await blobGet(sl, 'full', h.at) } : F), useD = D && D.head.fullAt === h.at && D.head.at > h.at;
   let dText = null, note = null;
-  if (useD) { try { dText = (await lsText(D)).join('\n'); } catch (e) { note = 'delta'; } }   // 差分が壊れていた: 組の全部（少し前の版）から
+  // 差分が壊れていた・中身が見つからない: 組の全部（少し前の版）から。差分の中身を IndexedDB から今回は読めない（開けない・返事がない・取り消された）ときは、
+  // 読み込みを失敗にする（組の全部から続けると、次の保存が差分を上書きし、差分の週が消える。差分は残すので、読み込み直せば読める）
+  if (useD) {
+    try { dText = (await lsText(D.head.idb ? { head: D.head, body: await blobGet(sl, 'j', D.head.at) } : D)).join('\n'); }
+    catch (e) { if (D.head.idb && !(e && (e.code === 'broken' || e.code === 'missing'))) throw e; note = 'delta'; }
+  }
   const out = pairOf('local', h, own, rv, dText != null ? D.head : null, dText);
   if (note) out.note = note;
   return out;
@@ -971,18 +1201,23 @@ function loadNotes(p) {
 }
 
 // やり直す: 予約した保存を取り消し、書いている途中の保存も止めて（gen）、このブラウザと claude.ai のセーブを空にする。
-// 読めなかったときの書き込み止め（lock）があっても、プレイヤーがはっきり消すと決めたので空にする。消したセーブの中身も消す
+// 読めなかったときの書き込み止め（lock）があっても、プレイヤーがはっきり消すと決めたので空にする。消したセーブの中身も消す。
+// このブラウザの IndexedDB の項目は、localStorage の見出しを消してから消す（途中で閉じても、残るのは誰も指さない項目で、あとの片づけで消える）
 async function resetGame() {
+  const cut = nextAt(), sl = SLOT;   // やり直したときの版（これより後に始めたゲームの項目は消さない）
   clearTimeout(saveTimer); store.gen++;
   S = null; KIN.clear();
   lsRemove(LS2.save, LS2.full, LS2.tip, ...(SLOT === 'jra' ? [LS_KEY, LS_RV] : []));   // 前の形は中央の組だけ
-  Object.assign(store.local, { at: null, fullAt: null, quotaWk: null, same: null, mine: null });
+  Object.assign(store.local, { at: null, fullAt: null, quotaWk: null, same: null, mine: null, need: false });
+  if (store.lock.local === 'idb') delete store.lock.local;   // 消したので、守るセーブはもうない
+  const bc = blobClear(sl, cut);
   store.remote = null; store.remoteRv = null; store.localRv = null; store.cloud.sv = store.cloud.full = null; store.cloud.same = null;
   store.baseAt = 0; basesReset(); store.stale = null; store.st = { local: null, cloud: null }; store.wk = null; store.cloud.tried = {};
   if (store.db) await clearCloudSave(store.db, store.uid);
   else if (!store.ready) store.resetPending = true;   // claude.ai をまだ読み終えていない: 読み終えたら消す（initStore）
   if (typeof saveAlertUpdate === 'function') saveAlertUpdate();
   render(); window.scrollTo(0, 0);
+  await bc;
 }
 // claude.ai のセーブを空にして、中身も消す。消したので、次のゲームは claude.ai に書いてよい（ライバルも新しい世界になる）
 async function clearCloudSave(db, uid) {
@@ -1025,12 +1260,14 @@ function slotInit(s) {
   try { if (localStorage.getItem(LS_SLOT) === 'nar') slotSet('nar'); } catch (e) { /* storage unavailable */ }
 }
 async function initStore() {
+  blobReady = blobInit();   // IndexedDB を開く（待たない。見出しは localStorage にあるので、タイトルはすぐ出せる。中身を読む・書くときだけ待つ）
   localState();
   store.lsRvPending = lsRvRead();   // 前の形のライバルのこのブラウザの写し（縮めてあれば戻す）
   try { window.addEventListener('storage', onStorage); } catch (e) { /* 知らせのない環境 */ }
   try {
     if (!window.claude || typeof window.claude.use !== 'function') return;
     downloadsCap();   // 書き出しの力は、押したときに待たないよう先に聞いておく
+    deskCheck();   // デスクトップのアプリにできるか（Claude のデスクトップアプリの中の claude.ai だけ）
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
     if (!db || !user) return;
     const uid = await user.id(); if (!uid) return;
@@ -1165,8 +1402,15 @@ function applyFile(rf) {
 // 読めなかったセーブの中身を、そのままファイルに書き出す（直すための控え。読めなくても消さずに残す）。c: 候補（saveOptions）
 async function exportRaw(c) {
   const items = {};
-  if (c.src === 'local') for (const k of [LS2.full, LS2.save, LS2.tip, LS_KEY, LS_RV]) { try { const v = localStorage.getItem(k); if (v != null) items[k] = v; } catch (e) { /* 読めない */ } }
-  else { const cl = store.cloud; for (const [k, o] of [[CLOUD2.full, cl.full], [CLOUD2.save, cl.sv], ['save', store.remote], ['rivals', store.remoteRv]]) if (o) items[k] = o; }
+  if (c.src === 'local') {
+    const sl = SLOT;
+    for (const k of [LS2.full, LS2.save, LS2.tip, LS_KEY, LS_RV]) { try { const v = localStorage.getItem(k); if (v != null) items[k] = v; } catch (e) { /* 読めない */ } }
+    // idb の形: その組の IndexedDB の項目も入れる（鍵は 'idb:<鍵>'。縮めたバイトは { b64 }）
+    try {
+      if (blobState === 'wait') await blobReady;
+      if (BLOB) for (const k of await BLOB.keys(sl + '/')) { const v = await BLOB.get(k); if (v != null) items['idb:' + k] = typeof v === 'string' ? v : { b64: b64of(v) }; }
+    } catch (e) { /* 読めない（localStorage の分だけ書き出す） */ }
+  } else { const cl = store.cloud; for (const [k, o] of [[CLOUD2.full, cl.full], [CLOUD2.save, cl.sv], ['save', store.remote], ['rivals', store.remoteRv]]) if (o) items[k] = o; }
   const name = `hizume_読めなかったセーブ_${new Date().toISOString().slice(0, 10)}.json`;
   return saveDownload(name, JSON.stringify({ app: FILE_APP, kind: 'raw', fmt: SAVE_FMT, at: Date.now(), src: c.src, label: c.label || '', items }));
 }
@@ -1175,6 +1419,22 @@ async function exportRaw(c) {
 // { ok: true } か { ok: false, code }（downloads の失敗の code。claude.ai のページなのに力がないときは 'unavailable'）
 let dlCap = null;
 const downloadsCap = () => dlCap ||= window.claude && typeof window.claude.use === 'function' ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+// デスクトップのアプリにする（Claude のデスクトップアプリで開いた claude.ai のページだけ。公開のときに artifact へ desktop の力を宣言してあること）。
+// deskApp: { d, state: 'available' | 'installed' | 'unavailable' } か null（ブラウザの claude.ai・ログインしていない・ホーム画面の版）。「セーブ」の画面が見る
+let deskApp = null;
+async function deskCheck() {
+  try {
+    const d = await window.claude.use('desktop');
+    const st = d && d.install && typeof d.install.state === 'function' ? await d.install.state() : null;
+    deskApp = st ? { d, state: st } : null;
+  } catch (e) { deskApp = null; }
+}
+// 押したとき（クリックのうちに request を呼ぶ。その前に待たない）。'installed' | 'cancelled' | 'unavailable' | 'failed'
+function deskInstall() {
+  if (!deskApp || deskApp.state !== 'available') return Promise.resolve('unavailable');
+  let p; try { p = Promise.resolve(deskApp.d.install.request()); } catch (e) { return Promise.resolve('failed'); }
+  return p.then(r => { if (r === 'installed') deskApp.state = 'installed'; return r || 'failed'; }, () => 'failed');
+}
 async function saveDownload(name, text) {
   const blob = new Blob([text], { type: 'application/json' }), dl = await downloadsCap();
   if (dl) { try { await dl.save({ filename: name, data: blob }); return { ok: true }; } catch (e) { return { ok: false, code: (e && e.code) || 'unavailable' }; } }

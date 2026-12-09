@@ -43,7 +43,9 @@ function renderTitle() {
 // 前の版のゲームが、新しい形のセーブのあとから前の形で保存していたときも、両方を見せる。新しい版のゲームのセーブは読み込めないので、そう知らせる
 function contHtml() {
   const o = saveOptions(), where = c => c.src === 'remote' ? 'claude.ai' : 'このブラウザ';
-  const nw = o.newer.map(c => `<p class="small" style="flex-basis:100%;margin:0 0 6px;color:var(--bad)">${where(c)}に、新しい版のゲームで保存したセーブ（${esc(c.label || '')}）があります。このページは古い版なので読み込めません。ページを読み込み直してください</p>`).join('');
+  const nw = o.newer.map(c => `<p class="small" style="flex-basis:100%;margin:0 0 6px;color:var(--bad)">${where(c)}に、新しい版のゲームで保存したセーブ（${esc(c.label || '')}）があります。このページは古い版なので読み込めません。ページを読み込み直してください</p>`).join('')
+    // このブラウザのセーブは IndexedDB にあるのに、今回は開けなかった（save.js の localLock）: このブラウザには書かないので、新しいゲームも残らない
+    + (store.lock.local === 'idb' ? `<p class="small" style="flex-basis:100%;margin:0 0 6px;color:var(--bad)">${esc(LOCAL_MSG.idb)} <button class="btn sm" type="button" data-a="svreload">読み込み直す</button></p>` : '');
   if (!o.def) return nw;
   const nm = c => `${where(c)}のセーブ${c.fmt === 1 && o.list.some(x => x.src === c.src && x.fmt === 2) ? '（前の版のゲームで、あとから保存したもの）' : ''}`;
   if (o.conflict) return nw + `<p class="small" style="flex-basis:100%;margin:0 0 6px">${o.list.length === 2 && new Set(o.list.map(c => c.src)).size === 2 ? 'このブラウザと claude.ai に、別々に進んだセーブがあります。どちらで' : `別々に進んだセーブが${o.list.length}つあります。どれで`}続けますか（選ばなかったほうは、次に保存したときに上書きされます）</p>
