@@ -58,6 +58,92 @@ function stableFacts(h, owned) {
   return out;
 }
 
+// ---- 自分の現役馬の絵 ----
+// ユーザー「せっかくだから所有馬の絵が見れると愛着わいていいかも」。馬の詳細のいちばん上に、レースの映像の横から見た絵（js/ui/racefx/parts.js の清書コマ）で、
+// 自分の勝負服の騎手を乗せて全力で走る1コマを出す。JRA と地方（h.loc）の現役馬だけ。繁殖牝馬・種牡馬・育成馬は、鞍・ゼッケン・頭絡のない絵がまだないので出さない。
+// 絵は映像のファイル（js/ui/fxload.js）を読み、絵を画像に戻してから描く（映像を開くときと同じ。戻すと馬の絵だけで約 120MB のメモリを使う）。
+// まだ戻していなければ（映像を見ていない）、馬の頁を開いただけでは戻さず「絵を見る」のボタンを出す（iPhone のメモリ。押した人と映像を見た人だけが使う）。
+// 描くだけで、ゲームの乱数（rnd・gauss）は引かず、S も変えない
+const HPIC = {
+  w: 260, h: 180,          // 絵の大きさ（CSS の px）。高解像度の画面では2倍まで細かく描く
+  ph: 0.3, v: 16.5,        // 完歩の時点（全力の組の 03 のコマ）と速さ（m/s）
+  pad: 0.12, ground: 0.16, // 馬と騎手のまわりの余白（m）、下の馬場の帯（絵の高さの割合）
+  meas: [-2.6, -3.2, 5.6, 3.6],      // 入る枠を測る紙（m。足元の地面の点から [左, 上, 幅, 高さ]）
+  box: [-1.75, -2.5, 2.1, 0.05],     // 測れないときの、馬と騎手の入る枠（m。[左, 上, 右, 下]）
+  sky: '晴', shadow: 'rgba(0,0,0,.18)',
+  at: new Map(),   // 測った枠（毛色|流星|体重の倍率|画面の倍率ごと。調教師・騎手・名前を替えて描き直すたびに測り直さない）
+  p: null,         // 「絵を見る」で読んで絵を戻す約束（読めなければ null に戻し、次の頁でまたボタンを出す）
+  ask: '<button class="btn sm" type="button" data-a="hpic">絵を見る</button>',
+};
+// 映像で走るときと同じ見た目（races.js の makeField の出走馬・motion.js の fxMotion と同じ決め方）: 毛色は fxCoatOf、流星は名前（nm0 か nm）から、
+// 大きさは馬体重（前走。まだ走っていなければ見込み。stableFacts と同じ）から。騎手は自分の勝負服と白い帽子（1枠の色）、馬番は書かない
+const hpicWho = h => ({ coat: fxCoatOf({ hid: h.id, nm: h.nm, nm0: h.nm0 }), nm: h.nm, nm0: h.nm0, bw: h.bwL || round2(bwBase(h) - bwDeficit(h.sx, ageOf(h), S.month)),
+  silk: S.silk || { c1: 0, c2: 1, p: 0 }, waku: 1, no: '' });
+// 枠の大きさは canvas の width・height の比で取っておく（ボタン・読み込み中のあいだも、描いたあとも高さが同じ）
+const hpicHtml = h => `<div class="hpic" data-hpic="${esc(h.id)}" style="width:min(100%,${HPIC.w}px)"><canvas width="${HPIC.w}" height="${HPIC.h}" aria-hidden="true"></canvas><span class="hpic-wait">${HPIC.ask}</span></div>`;
+// 絵の枠の上の知らせ（ask: 「絵を見る」のボタン。ほかは読み込み中）。前のシートに戻ったとき（写した html）は、写したときの知らせを置き直す
+function hpicNote(box, ask) {
+  let w = box.querySelector('.hpic-wait');
+  if (!w) { w = document.createElement('span'); w.className = 'hpic-wait'; box.appendChild(w); }
+  w.innerHTML = ask ? HPIC.ask : '絵を読み込んでいます…';
+}
+// シートの中の絵を描く（シートを出すたび。前のシートに戻ったときも描き直す）。絵をもう画像に戻してあれば（映像を見た・この絵を一度読んだ）すぐ描く。
+// まだなら「絵を見る」のボタンを出し、押したら（load。main.js の ACT.hpic）映像のファイルを読んで絵を戻してから描く。映像を開いて戻している途中なら、待って描く。
+// 読めなければ、絵の枠ごと黙って外す
+function hpicPaint(load = false) {
+  const boxes = [...document.querySelectorAll('#modal .hpic')];
+  if (!boxes.length) return;
+  const drop = () => { for (const b of boxes) b.remove(); };
+  if (typeof fxVideoLoad !== 'function' || typeof fxVideoReadyNow !== 'function') { drop(); return; }
+  if (fxVideoReadyNow()) { for (const b of boxes) hpicDraw(b); return; }
+  if (!load && !HPIC.p && !(typeof FX_PT === 'object' && FX_PT.started)) { for (const b of boxes) hpicNote(b, true); return; }
+  for (const b of boxes) hpicNote(b, false);
+  if (!HPIC.p) { HPIC.p = fxVideoLoad().then(() => { fxPartsStart(); return FX_PT.whenReady(); }); HPIC.p.catch(() => { HPIC.p = null; }); }
+  HPIC.p.then(() => { for (const b of boxes) if (b.isConnected) hpicDraw(b); }, drop);
+}
+// 大きめの紙に描いた馬と騎手の入る枠（m。[左, 上, 右, 下]）。何も描いていなければ null
+function hpicBounds(ctx, s) {
+  const M = HPIC.meas, W = ctx.canvas.width, H = ctx.canvas.height, d = ctx.getImageData(0, 0, W, H).data;
+  let x0 = W, x1 = -1, y0 = H, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : [x0 / s + M[0], y0 / s + M[1], (x1 + 1) / s + M[0], (y1 + 1) / s + M[1]];
+}
+function hpicDraw(box) {
+  // 映像のために、同じ毛色のほかの走りの組を先に焼く仕事（parts.js の fxFramesPrefetch）は積まない（絵は1コマだけ）。
+  // 描いた組に付いた「使った」印（__pf）も戻す（映像でその組をはじめて使ったときに、ほかの組を先に焼くように。parts.js の fxFramesBaked）
+  const hf = typeof FX_HF === 'object' ? FX_HF : null, q = hf ? hf.queue.length : 0, pf = hf ? new Map([...hf.cache].map(([k, c]) => [k, !!c.__pf])) : null;
+  try {
+    const h = S.horses[box.dataset.hpic], cv = box.querySelector('canvas');
+    if (!h || !cv || typeof fxHorseSideParts !== 'function') throw new Error('描けない');
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(HPIC.w * dpr), Ht = Math.round(HPIC.h * dpr), gy = Math.round(Ht * (1 - HPIC.ground));
+    const who = hpicWho(h), o = { v: HPIC.v, run: 1, push: 0, num: false, pin: true }, M = HPIC.meas, ak = `${coatBase(who.coat)}|${fxBlaze(who) ? 1 : 0}|${fxWeightScale(who)}|${dpr}`;
+    // 大きめの紙に一度描いて、馬と騎手の入る枠を測る（体重で絵の大きさが変わる。読めない紙のときは決まった枠）。測った枠は覚えておく
+    let at = HPIC.at.get(ak);
+    if (!at) {
+      const s0 = W / (HPIC.box[2] - HPIC.box[0]), mc = document.createElement('canvas');
+      mc.width = Math.ceil(M[2] * s0); mc.height = Math.ceil(M[3] * s0);
+      const mx = mc.getContext('2d', { willReadFrequently: true });
+      if (!fxHorseSideParts(mx, -M[0] * s0, -M[1] * s0, s0, 1, HPIC.ph, who, o)) { mc.width = 0; throw new Error('清書の絵がない'); }
+      at = HPIC.box;
+      try { at = hpicBounds(mx, s0) || at; } catch (e) { /* 決まった枠 */ }
+      mc.width = 0; HPIC.at.set(ak, at);
+    }
+    // 枠が余白つきで入るいちばん大きな倍率で、横はまん中、足元は馬場の帯の上の端
+    const [L, T, R] = at, s = Math.min(W / (R - L + 2 * HPIC.pad), gy / (HPIC.pad - T)), x = W / 2 - s * (L + R) / 2;
+    cv.width = W; cv.height = Ht;
+    const ctx = cv.getContext('2d'), pal = fxScenePal({ res: { going: 0, weather: HPIC.sky } }), sky = ctx.createLinearGradient(0, 0, 0, gy);
+    sky.addColorStop(0, pal.sky[0]); sky.addColorStop(1, pal.sky[1]);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, gy);
+    ctx.fillStyle = h.loc || h.t < -0.15 ? pal.dirt : pal.turf; ctx.fillRect(0, gy, W, Ht - gy);   // 地方の馬と、ダート向きの馬はダート（overall と同じ分け方）
+    ctx.fillStyle = HPIC.shadow; ctx.beginPath(); ctx.ellipse(x + 0.25 * s, gy, 1.25 * s, 0.1 * s, 0, 0, Math.PI * 2); ctx.fill();
+    if (!fxHorseSideParts(ctx, x, gy, s, 1, HPIC.ph, who, o)) throw new Error('清書の絵がない');   // 清書の絵で描けなければ（ベクターの馬になる）出さない
+    const wait = box.querySelector('.hpic-wait'); if (wait) wait.remove();
+  } catch (e) { box.remove(); }   // 描けなければ黙って外す（テストのページなど、映像のファイルがないときも落ちない）
+  finally {
+    if (hf) { hf.queue.length = Math.min(hf.queue.length, q); for (const [k, c] of hf.cache) if (c.__pf && !pf.get(k)) c.__pf = false; }
+  }
+}
+
 // 馬名を押したとき。出馬表や詳細シート（data-back のあるシート）の中から開いたときは、閉じると元のシートに戻る
 function openHorse(id) {
   if (!modalOn) { queueModal(() => showHorse(id)); return; }
@@ -65,7 +151,7 @@ function openHorse(id) {
   for (const b of m.querySelectorAll('[data-arm].armed')) { b.classList.remove('armed'); b.innerHTML = b.dataset.orig; }   // 確かめ待ちのボタンは戻してから写す
   const back = m.querySelector('.sheet[data-back]') ? { html: m.innerHTML, close: modalClose, top: m.scrollTop } : null;
   showHorse(id);
-  if (back) modalClose = () => { showModal(back.html, back.close); $('#modal').scrollTop = back.top; return 'keep'; };
+  if (back) modalClose = () => { showModal(back.html, back.close); $('#modal').scrollTop = back.top; hpicPaint(); return 'keep'; };   // 写したシートの絵は消えているので描き直す
 }
 
 // 同じ馬のシートを描き直すとき（名前の変更・引退・調教師の変更など）は、閉じたときの戻り先を残す
@@ -74,6 +160,7 @@ function showHorse(x) {
   if (h.st === 'past' && S.ext && S.ext[h.id] && S.ext[h.id].hist.length) h = S.ext[h.id];   // 世界を去ったライバルは、戦績の残る控えがあればそちら
   const keep = modalOn && $('#modal .sheet[data-hid]')?.dataset.hid === h.id ? modalClose : null;
   showModal(horseSheet(h)); if (keep) modalClose = keep;
+  hpicPaint();   // 自分の現役馬の絵
 }
 
 function horseSheet(h) {
@@ -160,7 +247,7 @@ function horseSheet(h) {
       <h2>${coatDot(h)}${esc(h.nm)}${h.r && h.r.g1 ? `<span class="g1n">G1 ${h.r.g1}勝</span>` : ''}</h2><p class="sub">${sub}${isInj(h) ? ' ・ <span class="neg">故障療養中</span>' : ''}${!owned && h.sold && SALE_BY[h.sold[0]] ? ` ・ <span class="chip gold">${h.sold[1]}年の${esc(SALE_BY[h.sold[0]].nm)}であなたが売った馬（${yen(h.sold[2])}）</span>` : ''}${owned ? consChip(h) : ''}</p></div>
       <button class="x-btn" type="button" data-a="close" aria-label="閉じる">×</button></div>
     <div class="sheet-body">
-      ${rename}
+      ${owned && h.st === 'train' ? hpicHtml(h) : ''}${rename}
       <dl class="facts">${facts.map(([k, v, c]) => `<div${c ? ` class="${c}"` : ''}><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       ${stats}${career}${ped}
     </div>

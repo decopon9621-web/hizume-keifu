@@ -1,7 +1,7 @@
 // レースの映像を読むところ
 // 映像（js/ui/racefx と絵のデータ。合わせて約 3.7MB、ゲーム全体の6割近く）は index.html では読まず、タイトルが出たあと手のすいた時に裏で読む（fxVideoPreload）。
-// 絵を画像に戻すのは、はじめて映像を開くとき（fxVideoReady → parts.js の fxPartsStart。走る馬のコマだけで約 120MB のメモリを使うので、映像を見るまで使わない）。
-// 映像のコードを呼ぶのは js/ui/replay.js の startReplay だけ。ゲームの決まり（js/core）は映像のコードを使わない（レースの結果は映像を見なくても同じ）。
+// 絵を画像に戻すのは、はじめて映像を開くとき（fxVideoReady → parts.js の fxPartsStart。走る馬のコマだけで約 120MB のメモリを使うので、映像を見るまで使わない）か、自分の現役馬の詳細で「絵を見る」を押したとき（js/ui/horse.js の hpicPaint。開いただけでは戻さない）。
+// 映像のコードを呼ぶのは js/ui/replay.js の startReplay と、馬の詳細の絵（js/ui/horse.js の hpicDraw。横から見た馬を1コマ描くだけ）。ゲームの決まり（js/core）は映像のコードを使わない（レースの結果は映像を見なくても同じ）。
 // 道具とテストのページ（tools/*.html）は、これらのファイルを <script> で読む（読んだときに絵も戻す）ので、fxVideoLoad は何もしない
 'use strict';
 

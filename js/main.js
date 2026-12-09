@@ -30,6 +30,8 @@ const ACT = {
   horse: el => openHorse(el.dataset.id),
   rres: el => { const res = rresLoad(el.dataset.k), id = el.dataset.id; if (res) showReplay(res, () => showHorse(id)); },   // 戦績の表から、走ったレースの結果の表と映像（races.js の rresLoad）。閉じたら馬の頁へ戻る
   mkinfo: el => queueModal(() => showHorse(S.market.find(x => x.id === el.dataset.id))),
+  buildbox: () => { if (buildBoxes()) {
+ render(); save(); toast(`厩舎を建てました。馬房は${S.box}です`); } },   // 牧場の馬房（core/season.js）
   loan: () => { if (locLoan()) { render(); save(); toast(`銀行から${yen(LOC_LOAN.amt)}の融資を受けました（年${LOC_LOAN.rate * 100}%・5年で、毎週返します）`); } },   // 地方の始め方（core/local.js）
   // 現役馬の市場（core/local.js の actLots・actBuy）
   actinfo: el => { const h = actLots().find(x => x.id === el.dataset.id); if (h) queueModal(() => showHorse(h)); },
@@ -88,6 +90,7 @@ const ACT = {
   sell: el => sellHorse(el.dataset.id),
   retire: el => manualRetire(el.dataset.id, el.dataset.k),
   rename: el => renameHorse(el.dataset.id),
+  hpic: () => hpicPaint(true),   // 自分の現役馬の絵の「絵を見る」: 映像の絵を読んで戻してから描く（ui/horse.js）
   replay: el => { const res = lastRep && lastRep.races[+el.dataset.i]; if (res) showReplay(res, () => showReport(lastRep)); },
   reveal: el => { if (!lastRep) return; for (const [i, r] of lastRep.races.entries()) if (el.dataset.i === 'all' || +el.dataset.i === i) r.seen = true; showReport(lastRep); },   // 映像を見ずに結果を出す
   rskip: () => { if (replay && !replay.done) replay.finish(); else closeModal(); },
@@ -100,6 +103,14 @@ const ACT = {
   rview: el => { S.ui.raceView = el.dataset.v; render(); scrollToWeek(); save(); },
   // 地方（南関東）: 今週のレースの選び（おまかせ・休み・レース）と転厩（core/local.js・ui/local.js）
   locent: el => { const h = S.horses[el.dataset.id]; if (!h || !h.loc) return; if (!locSet(h.id, el.dataset.v)) { toast('出馬投票を済ませたので、今週は変えられません', 'bad'); return; } render(); save(); },
+  // 地方の馬の先の目標（レースか休みの週。同じものをもう一度押すと外す）と、先のレースの一覧を開く・閉じる（core/local.js の locPinSet・ui/local.js の locAheadView）
+  locpin: el => {
+    const h = S.horses[el.dataset.id]; if (!h || !h.loc) return;
+    const w = +el.dataset.w, msg = locPinSet(h, w, el.dataset.v);
+    if (!msg) { toast(w === absWeek() && locCardRid(h) ? '出馬投票を済ませたので、今週は変えられません' : 'このレースは目標にできません（出られる条件から外れているか、ほかの目標と合いません。同じ開催のレースや、新馬戦の目標の前に走るレースなど）', 'bad'); return; }
+    rotDone(h); toast(msg);
+  },
+  locpins: el => { const h = S.horses[el.dataset.id]; if (!h) return; S.ui.lpOpen = S.ui.lpOpen === h.id ? null : h.id; rotDone(h); },
   // 自分の馬（JRA・地方）の海外の招待競走の相談に答える（core/expedition.js の tripAnswer。JRA の馬は出走タブの「出走登録」、地方の馬は「地方」から）
   tripinv: el => { const h = tripInvPress(el.dataset.id, el.dataset.k, el.dataset.v); if (!h) return; render(); save(); toast(el.dataset.v === 'yes' ? `${h.nm}を招待競走に登録しました` : `${h.nm}は招待を見送ります`); },
   locmove: el => {

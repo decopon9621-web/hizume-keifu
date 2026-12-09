@@ -54,18 +54,56 @@ function locView() {
   if (!hs.length && narMode()) return `${title}${cal}<div class="empty"><p style="margin:0">地方に所属する馬はまだいません。市場で現役馬を買うと、行き先に選んだ競馬場（南関東4場か門別）の厩舎に入って走ります。生産した仔は、馬の頁で選んだ競馬場に2歳の1月に入厩し、南関東は5月の開催から、門別は4月半ばの開幕からデビューします。</p><button class="btn" type="button" data-a="tab" data-t="market">市場を見る</button></div>`;
   if (!hs.length) return `${title}${cal}<div class="empty"><p style="margin:0">地方に所属する馬はいません。JRA の現役馬の頁の「地方へ転厩」で、大井・船橋・川崎・浦和・門別へ移せます。南関東は2〜6歳に中央の本賞金の下限があり（4〜6歳は勝ち数でも移れます。7・8歳は A級に格付けされる馬だけ）、門別は下限がなく番組賞金で格付けされます。まだ走っていない2・3歳は地方でデビュー。市場の「現役馬」で、中央を出た馬や地方の馬を買うこともできます。</p></div>`;
   return `${title}${cal}<ul class="entries">${hs.map(locRow).join('')}</ul>
-    <p class="small muted">「おまかせ」は、疲れが抜けていれば出られるレースから勝ち負けの見込みと賞金・手当で選びます（在厩の場の出走奨励金が厚い）。1つの開催に1回まで、週に1走までです。南関東で開く交流重賞には、古馬は A級、3歳は B1 の下限以上、2歳は1勝以上で地方の枠から出られます。${mon ? '門別の交流重賞には、門別の馬が出られます（古馬は A級、3歳は番組賞金350万円超、2歳は1勝以上）。' : ''}地方の所属のまま出られる JRA のレース（認定馬などの特別指定交流競走、ダートの交流重賞など）は「JRA」の札で並び、JRA の馬と同じ決め方で出走馬が決まります（おまかせは勝ち負けの見込みがあるときだけ選びます）。<br>
+    <p class="small muted">「おまかせ」は、疲れが抜けていれば出られるレースから勝ち負けの見込みと賞金・手当で選びます（在厩の場の出走奨励金が厚い）。1つの開催に1回まで、週に1走までです。「次走予定」はおまかせの先の見込みで、「先のレースから選ぶ」で目標のレースや休みの週を決めると、おまかせがそれに合わせて組みます。南関東で開く交流重賞には、古馬は A級、3歳は B1 の下限以上、2歳は1勝以上で地方の枠から出られます。${mon ? '門別の交流重賞には、門別の馬が出られます（古馬は A級、3歳は番組賞金350万円超、2歳は1勝以上）。' : ''}地方の所属のまま出られる JRA のレース（認定馬などの特別指定交流競走、ダートの交流重賞など）は「JRA」の札で並び、JRA の馬と同じ決め方で出走馬が決まります（おまかせは勝ち負けの見込みがあるときだけ選びます）。<br>
     遠征: ほかの地区の交流重賞（同じ格の条件に、他地区の枠の選定。実績は本賞金）、ほかの地区の地方全国交流の重賞（自分の地区の重賞と同じ条件）、海外の大レース（G1 は G1・JpnI の勝ちか重賞2勝、G2・G3 は重賞の勝ちか地区の重賞3勝。NAR の奨励金あり）にも出られます。サウジ・ドバイ・香港・韓国の招待競走は、招待が来ると調教師から「登録しますか」と相談があり（8週前から）、登録したレースだけに出ます。米国・欧州・豪州は自分で選びます。輸送費は主催者の補助の上限を超えた分だけ払います（海外は遠征費）。格付けの点は、南関東はダートグレードが表のポイント・地方の競走は1〜5着の本賞金の万円・海外は本賞金の万円（満額）、門別は他場の賞金の割合（表3）。おまかせは海外を選びません。</p>`;
 }
+// 次走予定（core/local.js の locPlan）: 今週から先の LOC_ROT.show 走と、そのあいだの休みの目標。目標・予定・休みの札と、外す・休ませる ×
+function locPlanView(h, ch) {
+  const pl = locPlan(h, ch), now = absWeek(), lock = !!locCardRid(h);
+  const runs = pl.runs.filter(r => r.rc).slice(0, LOC_ROT.show), end = runs.length >= LOC_ROT.show ? runs[runs.length - 1].w : Infinity;
+  const items = pl.runs.filter(r => r.rc ? runs.includes(r) : r.w <= end);
+  const xb = (w, v, lab, t) => `<button class="rot-x" type="button" data-a="locpin" data-id="${h.id}" data-w="${w}" data-v="${esc(v)}" aria-label="${esc(lab)}" title="${t}">×</button>`;
+  const li = items.map(r => {
+    const wl = r.w === now ? '今週' : r.rc ? mdLabel(r.rc.md) : `${weekOf(r.w).m}月第${weekOf(r.w).n}週`, x = r.w === now && lock ? '' : r.pin ? xb(r.w, r.rest ? 'rest' : r.rc.id, '目標を外す', '目標を外す（おまかせに戻す）') : r.w > now ? xb(r.w, 'rest', `${r.rc.nm}を予定から外す`, 'この週は休ませる') : '';
+    if (r.rest) return `<li class="rot-rest"><span class="rot-w">${wl}</span><span><span class="chip">休み</span> 休ませる週</span>${x}</li>`;
+    const rc = r.rc, nm = rc.loc ? locRaceFor(rc, [h]).nm : rc.nm;
+    const tag = r.pin ? '<span class="chip turf">目標</span>' : '<span class="chip">予定</span>', warn = (r.maybe ? '<span class="chip warn">選ばれないことも</span>' : '') + (r.pin && r.f > REST_FAT ? '<span class="chip warn">疲れが残る</span>' : '');
+    return `<li class="rot-i${r.w === now ? ' now' : ''}${r.pin ? ' pin' : ''}"><span class="rot-w">${wl}</span><span class="rot-n">${gradeBadge(rc)}<b>${esc(nm)}</b><small class="muted">${esc(rc.venue)}${rc.r ? rc.r + 'R' : ''} ${locCourse(rc)}</small>${tag}${warn}</span>${x}</li>`;
+  }).join('');
+  return `<div style="margin:6px 0 0"><p class="small" style="margin:0"><b>次走予定</b> <span class="muted">${LOC_ROT.weeks}週先までの見込み</span></p>${li ? `<ol class="rot">${li}</ol>` : `<p class="small muted rot-none">${LOC_ROT.weeks}週先までに出られる見込みのレースはありません</p>`}${locAheadView(h)}</div>`;
+}
+// 先のレースから選ぶ（core/local.js の locAhead・locPinSet）: 来週から LOC_ROT.weeks 週の出られる見込みのレースを週と日ごとに。押すと目標（もう一度押すと外す）、週ごとに休み。
+// 開いた馬の分だけ描く（S.ui.lpOpen。地方の画面は全部の馬を描くので）
+function locAheadView(h) {
+  const open = S.ui.lpOpen === h.id, tog = `<button class="linkish small" type="button" data-a="locpins" data-id="${h.id}" aria-expanded="${open}">${open ? '先のレースを閉じる' : '先のレースから選ぶ'}</button>`;
+  if (!open) return `<p style="margin:4px 0 0">${tog}</p>`;
+  const P = (h.loc && h.loc.pins) || {}, plan = new Set(locPlan(h).runs.filter(r => r.rc && !r.pin).map(r => r.w + '|' + r.rc.id));
+  const reg = (w, v, on, body, t) => `<button class="reg${on ? ' on' : plan.has(w + '|' + v) ? ' plan' : ''}" type="button" data-a="locpin" data-id="${h.id}" data-w="${w}" data-v="${esc(v)}" aria-pressed="${on}" title="${t}">${on ? '✓' : '＋'}${body}</button>`;
+  const weeks = locAhead(h).map(({ w, list }) => {
+    const W = weekOf(w), days = new Map();
+    for (const rc of list) { const k = rc.md + rc.venue; if (!days.has(k)) days.set(k, []); days.get(k).push(rc); }
+    const rows = [...days.values()].map(rs => `<p class="small" style="margin:3px 0 0">${mdLabel(rs[0].md)} ${esc(rs[0].venue)}${rs[0].night ? '☆' : ''}<span class="regs">${rs.map(rc => {
+      const nm = rc.loc ? locRaceFor(rc, [h]).nm : rc.nm, on = P[w] === rc.id, maybe = tripHomeRace(h, rc);
+      return reg(w, rc.id, on, `${rc.r ? rc.r + 'R ' : ''}${gradeBadge(rc)}${esc(nm)}<small>${rc.dist}m・1着${yen(rc.prize)}${maybe ? '・選ばれないことも' : ''}</small>`, on ? '目標を外す' : plan.has(w + '|' + rc.id) ? 'おまかせの予定に入っています。押すと目標にします' : '目標にする');
+    }).join('')}</span></p>`).join('');
+    return `<div style="margin:8px 0 0"><p class="cg-h" style="margin:0">${W.m}月第${W.n}週 ${reg(w, 'rest', P[w] === 'rest', '休み', P[w] === 'rest' ? '休みを外す' : 'この週は休ませる')}</p>${rows || '<p class="small muted" style="margin:2px 0 0">出られる見込みのレースはありません</p>'}</div>`;
+  }).join('');
+  return `<p style="margin:4px 0 0">${tog}</p>${weeks}
+    <p class="small muted" style="margin:6px 0 0">目標にしたレースは、その週に疲れが残っていても出ます。その前の週のおまかせは、目標に疲れ（${REST_FAT}まで）を残さず同じ開催にかからないレースから選び、なければ休ませます。一覧と予定は今の点のままの見込みです。格は週ごとに付け直すので、出られなくなった目標は週の終わりに外して週のレポートに書きます。交流重賞の JpnI は地元の地方の枠の選定があり、選ばれないこともあります。</p>`;
+}
 function locRow(h) {
-  // auto: おまかせのときに走るレース（相談で登録した招待競走があればそれ。core/local.js の locChoice と同じ順。locPick は海外を選ばない）
-  const L = h.loc, opts = locOptions(h), cur = locSel(h), inv = tripInvited(h), pick = inv && opts.some(r => r.id === inv.id) ? inv : locPick(h), ch = locChoice(h), a = ageOf(h);
+  // auto: おまかせのときに走るレース（今週の目標・相談で登録した招待競走があればそれ。core/local.js の locAuto。locPick は海外を選ばない）
+  const L = h.loc, opts = locOptions(h), cur = locSel(h), pick = locAuto(h), ch = locChoice(h), a = ageOf(h), pv = locPinNow(h);
   let state;
   if (isInj(h)) state = `<span class="chip bad">故障療養中（あと${injLeft(h)}週）</span>`;
   else if (absWeek() < L.ready) state = `<span class="small muted">${locReadyText(h)}</span>`;
   else if (!L.g) state = '<span class="small muted">格付けがありません</span>';
   else if (!opts.length) state = `<span class="small muted">今週は出られるレースがありません${isMon(L.at) && (locMdNow() >= '1113' || locMdNow() < '0415') ? '（門別は冬の休み。4月半ばの開幕まで。南関東へ移籍すれば冬も走れます）' : a === 2 && S.month < 5 && !isMon(L.at) ? '（2歳戦は5月の開催から）' : ''}</span>`;
-  else state = ch ? `<span class="chip turf">今週 出走</span> <b>${esc(ch.nm)}</b> <span class="small muted">${locRaceWhere(ch)}・${cur && cur !== 'rest' ? '自分で選んだレース' : tripNeedInvite(ch) ? '招待を受けて登録したレース' : 'おまかせ'}</span>` : `<span class="chip">今週 休み</span> <span class="small muted">${cur === 'rest' ? '休ませると決めています' : h.fat > REST_FAT ? `疲れを抜いています（疲労${h.fat}）` : '合うレースがありません'}</span>`;
+  else {
+    // 目標に向けて休ませる週（目標がなければ走るレースがある）。自分で決めた休み・休みの目標は下の文が先
+    const wait = !ch && cur !== 'rest' && pv !== 'rest' && h.fat <= REST_FAT && locKeepFn(h) && locPick(h) ? locNextPin(h, absWeek()) : null;
+    state = ch ? `<span class="chip turf">今週 出走</span> <b>${esc(ch.nm)}</b> <span class="small muted">${locRaceWhere(ch)}・${cur && cur !== 'rest' ? '自分で選んだレース' : tripNeedInvite(ch) ? '招待を受けて登録したレース' : pv === ch.id ? '目標にしたレース' : 'おまかせ'}</span>` : `<span class="chip">今週 休み</span> <span class="small muted">${cur === 'rest' ? '休ませると決めています' : pv === 'rest' ? '休ませる週と決めています' : h.fat > REST_FAT ? `疲れを抜いています（疲労${h.fat}）` : wait ? `目標の${esc(wait.rc.nm)}（${mdLabel(wait.rc.md)}）に向けて休ませます` : '合うレースがありません'}</span>`;
+  }
   const btn = (v, on, m, nm, d) => `<button class="ropt${v === 'rest' ? ' rest' : ''}" type="button" data-a="locent" data-id="${h.id}" data-v="${v}" aria-pressed="${on}"><span class="ro-m">${m}</span><span class="ro-b"><span class="ro-n">${nm}</span><span class="ro-d">${d}</span></span></button>`;
   const raceBtn = rc => { const x = rc.loc ? locRaceFor(rc, [h]) : rc, jra = !rc.loc && !rc.extra, tn = tripNote(h, rc); return btn(rc.id, cur === rc.id, mark(markMargin(h, x)), `${gradeBadge(x)}<b>${esc(x.nm)}</b>${jra ? '<span class="chip">JRA</span>' : ''}${rc.jx ? `<span class="chip">JRA交流（${esc(rc.jx.jra)}）</span>` : ''}${rc.id === (pick && pick.id) ? '<span class="chip turf">おまかせの選び</span>' : ''}`, `${jra ? locJraRaceNote(h, x) : `${locRaceWhere(x)} ・ ${locCourse(x)}`} ・ ${weightText(entryWeight(h, x))} ・ 1着${yen(x.prize)}${tn ? ` ・ ${tn}` : x.loc && x.venue !== L.at ? ' ・ 他場' : ''}`); };   // JRA のレースは ui/locjra.js、tn: 遠征（expedition.js）
   const cr = locCardRid(h), crc = cr && raceFromId(cr);   // 出馬投票の出馬表に入った交流重賞（変えられない）
@@ -85,7 +123,7 @@ function locRow(h) {
       <div class="e-side"><div class="efat">${fatBar(h, true)}${condChip(h)}</div></div>
     </div>
     <p class="e-st">${state}</p>
-    ${ctl}${missLine}${priLine}${gdj}${invBox}
+    ${ctl}${missLine}${priLine}${gdj}${invBox}${locPlanView(h, ch)}
     <p class="small muted" style="margin:4px 0 0">${esc(L.tr)}調教師（${esc(L.at)}）・主戦 ${esc(L.jk)}騎手</p>
   </li>`;
 }
@@ -120,12 +158,12 @@ function locFacts(h) {
     ['地方', `${r[0]}戦${r[1]}勝（${r[1]}-${r[2]}-${r[3]}-${r[0] - r[1] - r[2] - r[3]}）・本賞金 ${yen(Math.round(r[4] * 10) / 10)}${L.sw ? `・地方重賞 ${L.sw}勝` : ''}`],
     ['馬体重', h.bwL ? `${h.bwL}kg（前走）` : '—'], ['調子', condChip(h)]];
 }
-// 馬の頁: 今週の地方の予定（ローテーションの代わり）と、地方の重賞の勝ち
+// 馬の頁: 今週の地方の予定と次走予定・先の目標（ローテーション）と、地方の重賞の勝ち
 function locCareer(h) {
   const L = h.loc, ch = locChoice(h), ti = L.ti && L.ti.length ? `<div class="titles">${L.ti.map(t => `<span class="chip gold">${esc(t)}</span>`).join('')}</div>` : '';
-  const now = absWeek(), st = absWeek() < L.ready ? locReadyText(h) : ch ? `今週は${locRaceWhere(ch)}の${esc(ch.nm)}（${locCourse(ch)}）に出ます` : '今週は休みです';
-  return `<section><h3>${locCircOf(L.at)}の予定 <span class="small muted" style="letter-spacing:0">${esc(L.at)}所属</span></h3><p style="margin:0">${st}</p>${ti}
-    <p class="small muted" style="margin:4px 0 0">今週のレースは「出走」タブの「地方」で選べます（おまかせ・休み・レースを選ぶ）。JRA へは下の「JRA へ移籍」で移せます。</p></section>`;
+  const st = absWeek() < L.ready ? locReadyText(h) : ch ? `今週は${locRaceWhere(ch)}の${esc(ch.nm)}（${locCourse(ch)}）に出ます` : '今週は休みです';
+  return `<section><h3>${locCircOf(L.at)}の予定 <span class="small muted" style="letter-spacing:0">${esc(L.at)}所属</span></h3><p style="margin:0">${st}</p>${locPlanView(h, ch)}${ti}
+    <p class="small muted" style="margin:4px 0 0">今週のレースは「出走」タブの「地方」で選べます（おまかせ・休み・レースを選ぶ）。先の週は「先のレースから選ぶ」で目標のレースや休みの週を決めると、おまかせがそれに合わせて組みます。JRA へは下の「JRA へ移籍」で移せます。</p></section>`;
 }
 // 移る先のふつう: 中央の馬と門別の馬は大井、南関東の馬は門別
 const locMoveDefault = h => h.loc && !isMon(h.loc.at) ? '門別' : '大井';

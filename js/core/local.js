@@ -475,7 +475,7 @@ function locMove(h, at, opt = {}) {
     const L = h.loc, from = L.at;
     if (isMon(from)) { L.mb = L.pts; L.mbY = S.year; }
     Object.assign(L, { at, w0: absWeek(), ready: locReadyWeek(h), test: locNeedTest(h) ? '調教試験' : '', pts: c.pts, g: c.g, kumi: ku, tr: st.tr, jk: st.jk, e0: L.r[4] || 0 });
-    delete L.kai; delete L.yr; delete L.gen;
+    delete L.kai; delete L.yr; delete L.gen; delete L.pins;   // 先の目標は地区の番組のものなので消す
     if (isMon(at) && c.gen) L.gen = true;
     if (S.loc && S.loc.e && S.loc.e.m) delete S.loc.e.m[h.id];
     S.money -= LOC_MOVE.cost; ys().cost += LOC_MOVE.cost;
@@ -573,10 +573,11 @@ function locScore(h, rc) {
   const x = locRaceFor(rc, [h]), margin = effRating(h, x) + dayAdj(h, x) - x.str - fieldMax(x.field);
   return evAt(x, margin) + locStartPay(h, x);
 }
-function locPick(h) {
+// ok: 先の目標を守るレースか（locKeepFn。目標がなければ渡さない。そのときは前と同じ選び）
+function locPick(h, ok = null) {
   if (!locReady(h) || h.fat > REST_FAT) return null;
   let best = null, bv = -Infinity;
-  for (const rc of locOptions(h)) { if (!tripAuto(h, rc)) continue; const v = locScore(h, rc); if (v > bv) { bv = v; best = rc; } }   // 海外はおまかせで選ばない
+  for (const rc of locOptions(h)) { if (!tripAuto(h, rc) || (ok && !ok(rc))) continue; const v = locScore(h, rc); if (v > bv) { bv = v; best = rc; } }   // 海外はおまかせで選ばない
   return best;
 }
 // 今週走るレース（選んだレースが出られなければおまかせ）。出馬表に入っていればそのレース
@@ -586,8 +587,16 @@ function locChoice(h) {
   const v = locSel(h);
   if (v === 'rest') return null;
   if (v) { const rc = locOptions(h).find(r => r.id === v); if (rc) return rc; }
+  return locAuto(h);
+}
+// おまかせのときの今週の選び: 今週の目標（レースか休み）、相談で登録した海外の招待競走、おまかせ（先の目標があれば、それを守るレースだけ）。
+// 目標のない馬は前と同じ（招待か locPick）
+function locAuto(h) {
+  const pv = locPinNow(h);
+  if (pv === 'rest') return null;
+  if (pv) { const rc = locOptions(h).find(r => r.id === pv); if (rc) return rc; }   // 目標のレースは疲れていても出る（出られなければおまかせ）
   const inv = tripInvited(h); if (inv && locOptions(h).some(r => r.id === inv.id)) return inv;   // 相談で登録した海外の招待競走（expedition.js）
-  return locPick(h);
+  return locPick(h, locKeepFn(h));
 }
 // 週送りの間は、週の初め（どのレースも走らせる前）に決めた選びを使う（nextWeek の locFixChoices）。
 // 交流重賞を走らせたあとにライバルの疲れや故障が変わり、おまかせの選びが変わって走れなくなるのを防ぐ
@@ -609,6 +618,173 @@ function locExtraEntries() {
     const rc = locChoice(h); if (rc && !rc.loc && rc.extra && !rc.trip) { if (!out.has(rc.id)) out.set(rc.id, []); out.get(rc.id).push(h); }   // JRA のレースは locjra.js の locJraEntries（JRA の出走馬の決め方に入る）、番組にない全国交流の重賞は tripWeek
   }
   return out;
+}
+
+// ---- 先の予定と目標（地方のローテーション。docs/mechanics.md「地方の先の予定と目標」） ----
+// ユーザー「地方のほうはローテーションがないのかな？次どこに出すつもりなのか見えないからあるといいし組めるといいんだけどね。」
+// h.loc.pins = { 通しの週: レースの id（地元の番組 l:月日場R か、同じ地区で開く交流重賞の番組の id）か 'rest' }（プレイヤーの目標と休みの週）。
+// 目標のない馬の今週の選びは前と同じ。目標があれば、その週はそのレース（疲れていても出る）か休み。その前の週は、目標に疲れ（REST_FAT まで）を残さず
+// 同じ開催にかからないレースだけから選び、なければ休ませる。先の週の予定は見込み: 今の点のままのその週の格と年齢で、その日の馬場・休み明け・
+// 申込のライバル・交流重賞の地方の枠の選定は入れない。乱数は引かない（番組の覚え LOC_PROG は hashU だけで作るので、先の日を作っておいても結果は変わらない）
+const locWk = w => ({ y: Math.floor(w / WEEKS.length), wk: w % WEEKS.length });
+const locMeet = (rc, y) => `${y}|${rc.venue}${rc.kai}`;   // 1つの開催に1回（h.loc.kai と同じ形）
+const locPinNow = h => h.loc && h.loc.pins ? h.loc.pins[absWeek()] : undefined;
+// 通しの週 w のレース（その年の番組）。地元のレースは l:月日場R、交流重賞は番組の id（同じ地区で開くもの）
+function locRaceAt(id, w) {
+  const { y, wk } = locWk(w);
+  if (/^l:/.test(id)) {
+    const mt = /^l:(\d{4})(.+?)(\d+)$/.exec(id), d = mt && LOC_DAY.get(mt[2] + mt[1]);
+    return d && d.wk === wk ? locProgram(d, y).find(rc => rc.r === +mt[3]) || null : null;
+  }
+  const p = PROGRAM_BY_ID.get(id);
+  return p && p.wk === wk && isLocExtra(p) ? raceOf(p) : null;
+}
+// 通しの週 w の馬の見込み: 年齢と、今の点のままのその週の格（週の終わりの付け直しと同じ決まり。1月と7月は基準が上がる）。dn: それまでに走る予定の数（2歳の新馬）。
+// { h（格を入れ替えた写し。変わらなければ馬そのもの）, a, y, wk, ok（走れる週か: 入厩・試験のあと・故障の療養のあと・格がある・10歳まで） }
+function locAt(h, w, dn = 0) {
+  const { y, wk } = locWk(w), a = ageOf(h) + (y - S.year), L = h.loc, W = WEEKS[wk];
+  let g = L.g, ku = L.kumi;
+  if (w !== absWeek()) {
+    if (isMon(L.at)) { g = monGradeOf(L.pts, a, h.r.n + dn, h.r.w, W.dates[0], !!L.gen); ku = monSub(L.pts, g); }
+    else { g = locGradeOf(L.pts, a, W.m, h.r.n + dn); ku = locKumiOf(L.pts, g, a, W.m); }
+  }
+  const hv = g === L.g && ku === L.kumi ? h : { ...h, loc: { ...L, g, kumi: ku } };
+  return { h: hv, a, y, wk, ok: h.st === 'train' && !!g && w >= L.ready && !(h.injW && h.injW > w) && a < 10 };
+}
+// その週に出られる見込みのレース（同じ地区で開く交流重賞と地元の番組。日付とRの順）。kai: その前に走る開催（1つの開催に1回）
+function locCandsAt(A, kai) {
+  const out = []; if (!A.ok) return out;
+  for (const d of LOC_WEEK[A.wk]) {
+    for (const id of d.dx) { const p = PROGRAM_BY_ID.get(id); if (p && locExtraCan(A.h, p, A.a)) out.push(raceOf(p)); }
+    if (kai !== `${A.y}|${d.venue}${d.kai}`) for (const rc of locProgram(d, A.y)) if (locCan(A.h, rc, A.a)) out.push(rc);
+  }
+  return out;
+}
+// 目標のレース rc に、通しの週 w に出られる見込みか（dn・kai: その前に走る予定の数と開催）
+function locPinCan(h, rc, w, dn = 0, kai = h.loc.kai) {
+  const A = locAt(h, w, dn);
+  if (!rc || !A.ok) return false;
+  if (!rc.loc) return locExtraCan(A.h, rc, A.a);
+  return kai !== locMeet(rc, A.y) && locCan(A.h, rc, A.a);
+}
+// 通しの週 w より後の、いちばん近い目標のレース { w, rc }（出られる見込みのものだけ。休みの目標は数えない）
+function locNextPin(h, w, dn = 0, kai = h.loc.kai) {
+  const P = h.loc.pins; if (!P) return null;
+  for (const x of Object.keys(P).map(Number).filter(x => x > w && P[x] !== 'rest').sort((a, b) => a - b)) {
+    const rc = locRaceAt(P[x], x); if (rc && locPinCan(h, rc, x, dn, kai)) return { w: x, rc };
+  }
+  return null;
+}
+// 週 w に疲労 f の馬がレース rc を走っても、次の目標 nx に出られるか: 疲れ（REST_FAT まで）を残さず（あいだの週は休むとみる）、
+// 走ったあとも目標に出られる見込み（locPinCan に走る数 dn + 1 と rc の開催を渡す: 同じ開催にかからない・2歳の新馬戦の目標の前に走って新馬でなくならない
+// （南関東 2n → 2、門別 2n → 2m））。dn・kai: rc の前に走る予定の数と開催。勝って点や勝ち数が増えて格が変わることは見ない（結果しだいなので）
+function locKeepOk(h, w, f, rc, nx, dn, kai) {
+  if (Math.max(0, fatAfter(f, rc, h) - 8 * (nx.w - w - 1)) > REST_FAT) return false;
+  return locPinCan(h, nx.rc, nx.w, dn + 1, rc.loc ? locMeet(rc, locWk(w).y) : kai);
+}
+// 今週のおまかせに当てる、先の目標を守る決まり（目標がなければ null。そのときは前と同じ選び）
+function locKeepFn(h) {
+  if (!h.loc || !h.loc.pins) return null;
+  const now = absWeek(), nx = locNextPin(h, now); if (!nx) return null;
+  return rc => locKeepOk(h, now, h.fat, rc, nx, 0, h.loc.kai);
+}
+// 先の週の値打ち（locScore と同じ尺度。その日の馬場と休み明けは入れない。交流重賞は申込のライバルを見ない）
+function locScoreAt(h, rc) {
+  const x = rc.loc ? locRaceFor(rc, [h]) : rc, m = effRating(h, x) + dayAdj(h, x, false) - x.str - fieldMax(x.field);
+  return evAt(x, m) + (rc.loc ? locStartPay(h, x) : narStart(rc));
+}
+// 今週の選び ch が、先の目標に合わせて変わるおまかせ（locPick）か（出馬表・自分で選んだレース・今週の目標・相談で登録した招待競走でない）
+const locChFree = (h, ch) => !!ch && !locCardRid(h) && locSel(h) !== ch.id && locPinNow(h) !== ch.id && (tripInvited(h) || {}).id !== ch.id;
+// 先の予定: { key, runs, kai0, dn0, ahead }。runs は [{ w, rc, pin（目標）, f（その週の初めの疲労の見込み）, maybe（地元の JpnI の地方の枠の選定。選ばれないことも） }
+// か { w, rest: true, pin: true }（休みの目標）]。今週は今週の選び（locChoice）のまま。kai0・dn0 は目標を選ぶ一覧と目標の確かめに使う今週のあとの開催と走る数
+// （今週がおまかせなら走らないとみる。目標を置けば今週のおまかせはそれを守るレースか休みに変わるので。2歳の新馬戦や今週と同じ開催のレースも目標に選べる）。
+// 先の週は、目標の週はそのレース、ほかは疲れが抜けていれば目標を守るレースの値打ちのいちばん高いもの（おまかせと同じ決め方）。
+// 地方の画面は毎週全部の馬を描くので、週と馬の状態ごとに覚える（rotation.js の ROT_CACHE と同じ）
+const LOC_PLAN = new WeakMap();
+function locPlan(h, ch) {
+  if (!isLocal(h)) return { runs: [], kai0: null, dn0: 0 };
+  if (ch === undefined) ch = locChoice(h);   // 今週の選び（画面でもう引いてあれば渡す）
+  const now = absWeek(), L = h.loc, P = L.pins || {}, free = locChFree(h, ch);
+  const key = [S.seed, now, ch ? ch.id : '', free ? 1 : 0, h.fat, h.r.n, h.r.w, h.xp || 0, h.injW || 0, L.at, L.pts, L.g, L.kumi, L.kai || '', L.ready, L.gen ? 1 : 0, JSON.stringify(P)].join('|');
+  const c = LOC_PLAN.get(h); if (c && c.key === key) return c;
+  const runs = [];
+  if (ch) runs.push({ w: now, rc: ch, pin: P[now] === ch.id, f: h.fat, maybe: false });
+  else if (P[now] === 'rest') runs.push({ w: now, rest: true, pin: true });
+  let f = ch ? fatAfter(h.fat, ch, h) : Math.max(0, h.fat - 8), kai = ch && ch.loc ? locMeet(ch, S.year) : L.kai, dn = ch ? 1 : 0;
+  const kai0 = free ? L.kai : kai, dn0 = free ? 0 : dn, end = now + Math.min(LOC_ROT.far, Math.max(LOC_ROT.weeks, ...Object.keys(P).map(k => +k - now)));
+  for (let w = now + 1; w <= end; w++) {
+    const pv = P[w];
+    if (pv === 'rest') { runs.push({ w, rest: true, pin: true }); f = Math.max(0, f - 8); continue; }
+    let rc = null, pin = false;
+    if (pv) { const x = locRaceAt(pv, w); if (x && locPinCan(h, x, w, dn, kai)) { rc = x; pin = true; } }
+    if (!rc && f <= REST_FAT) {
+      const A = locAt(h, w, dn), nx = locNextPin(h, w, dn, kai);
+      let bv = -Infinity;
+      for (const x of locCandsAt(A, kai)) { if (nx && !locKeepOk(h, w, f, x, nx, dn, kai)) continue; const v = locScoreAt(A.h, x); if (v > bv) { bv = v; rc = x; } }
+    }
+    if (!rc) { f = Math.max(0, f - 8); continue; }
+    runs.push({ w, rc, pin, f, maybe: tripHomeRace(h, rc) });
+    f = fatAfter(f, rc, h); dn++;
+    if (rc.loc) kai = locMeet(rc, locWk(w).y);
+  }
+  const out = { key, runs, kai0, dn0, ahead: null };
+  LOC_PLAN.set(h, out);
+  return out;
+}
+// 目標を選ぶ一覧: 来週から LOC_ROT.weeks 週の、出られる見込みのレース [{ w, list }]（予定といっしょに覚える）
+function locAhead(h) {
+  const pl = locPlan(h); if (pl.ahead) return pl.ahead;
+  const now = absWeek(), out = [];
+  if (isLocal(h)) for (let w = now + 1; w <= now + LOC_ROT.weeks; w++) out.push({ w, list: locCandsAt(locAt(h, w, pl.dn0), pl.kai0) });
+  return (pl.ahead = out);
+}
+// 目標を決める・外す（v: レースの id か 'rest'。null か、いまと同じものなら外す）。返り値は知らせの文（変えられなければ null）
+function locPinSet(h, w, v) {
+  const now = absWeek();
+  if (!isLocal(h) || !(w >= now) || w > now + LOC_ROT.far || (w === now && locCardRid(h))) return null;
+  const P = h.loc.pins || {}, lab = w === now ? '今週' : weekLabel(locWk(w).wk);
+  if (!v || P[w] === v) {
+    const was = P[w], rc = was && was !== 'rest' ? locRaceAt(was, w) : null;
+    delete P[w]; if (!Object.keys(P).length) delete h.loc.pins;
+    return rc ? `${h.nm}の目標（${rc.nm}）を外しました。その週はおまかせに戻します` : `${h.nm}の${lab}の休みを外しました`;
+  }
+  let rc = null, held = [];
+  if (v !== 'rest') {
+    const pl = locPlan(h); rc = locRaceAt(v, w);
+    if (!rc || !locPinCan(h, rc, w, w > now ? pl.dn0 : 0, w > now ? pl.kai0 : h.loc.kai)) return null;
+    held = pl.runs.filter(x => x.pin && x.rc && x.w !== w).map(x => x.w);   // いま予定に入っているほかの目標
+  }
+  const was = P[w];
+  (h.loc.pins = P)[w] = v;
+  if (!rc) return `${h.nm}は${lab}を休ませます`;
+  const runs = locPlan(h).runs, r = runs.find(x => x.w === w && x.pin);
+  // ほかの目標と合わないものは目標にしない（前の目標と同じ開催・前の目標を走って新馬でなくなる、か、これを走ると後の目標に出られなくなる）
+  if (w > now && (!r || held.some(x => !runs.some(y => y.w === x && y.pin)))) {
+    if (was === undefined) delete P[w]; else P[w] = was;
+    if (!Object.keys(P).length) delete h.loc.pins;
+    return null;
+  }
+  return `${h.nm}の目標を${rc.nm}（${mdLabel(rc.md)} ${rc.venue}）にしました${r && r.f > REST_FAT ? '。疲れが残ったまま走る見込みです' : ''}${tripHomeRace(h, rc) ? '。地元の地方の枠に選ばれないこともあります' : ''}`;
+}
+// 週の終わり（nextWeek。格を付け直したあと）: 過ぎた目標と、出られなくなった目標を外す（外したものは週のレポートに）。目標のない馬は何もしない
+function locPinTidy(rep) {
+  const now = absWeek();
+  for (const h of locHorses()) {
+    const P = h.loc.pins; if (!P) continue;
+    for (const k of Object.keys(P)) {
+      const w = +k, id = P[k];
+      if (w < now) { delete P[k]; continue; }
+      if (id === 'rest') continue;
+      const rc = locRaceAt(id, w); if (rc && locPinCan(h, rc, w)) continue;
+      delete P[k];
+      if (!rep) continue;
+      if (!rc) { rep.notes.push(`${esc(h.nm)}の目標にしていたレースが番組から外れたので、目標を外しました`); continue; }
+      const A = locAt(h, w), why = h.injW && h.injW > w ? '故障の療養が続くので' : rc.loc && h.loc.kai === locMeet(rc, A.y) ? '同じ開催をもう走ったので' : !A.h.loc.g ? '格付けがなくなったので'
+        : !A.ok ? 'その週は走れないので' : `その週の格（${locGradeText(A.h)}）では出られないので`;
+      rep.notes.push(`${esc(h.nm)}は${why}、目標にしていた${esc(rc.nm)}（${mdLabel(rc.md)} ${esc(rc.venue)}）を外しました。その週はおまかせに戻します`);
+    }
+    if (!Object.keys(P).length) delete h.loc.pins;
+  }
 }
 
 // ---- お金 ----

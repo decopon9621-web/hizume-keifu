@@ -33,7 +33,7 @@ function showReport(rep) {
       ${rep.races.length ? `<section><h3>レース結果</h3><ul class="rep-races">${races}</ul>${hidden && rep.races.length > 1 ? '<p style="margin:8px 0 0"><button class="btn sm" type="button" data-a="reveal" data-i="all">すべての結果を見る</button></p>' : ''}</section>` : '<p class="muted" style="margin:0">今週の出走はありませんでした。</p>'}
       ${hidden ? '<p class="small muted" style="margin:0">牧場のできごとと賞金は、結果を見たあとに出ます。</p>' : `${rep.notes.length ? `<section><h3>牧場のできごと</h3><ul class="notes">${rep.notes.map(n => `<li>${n}</li>`).join('')}</ul></section>` : ''}
       ${rep.lead ? leadSection(rep.lead) : ''}
-      <dl class="ledger"><dt>賞金（馬主の取り分）</dt><dd class="pos">+${yen(rep.prize)}</dd>${rep.allow ? `<dt>出走手当・奨励金</dt><dd class="pos">+${yen(rep.allow)}</dd>` : ''}${rep.income ? `<dt>種付け料収入</dt><dd class="pos">+${yen(rep.income)}</dd>` : ''}${rep.cons ? `<dt>セールへの上場（手取り・主取の手数料）</dt><dd class="${rep.cons > 0 ? 'pos' : 'neg'}">${rep.cons > 0 ? '+' : ''}${yen(rep.cons)}</dd>` : ''}<dt>預託料・飼養費</dt><dd class="neg">−${yen(rep.cost)}</dd></dl>`}
+      <dl class="ledger"><dt>賞金（馬主の取り分）</dt><dd class="pos">+${yen(rep.prize)}</dd>${rep.allow ? `<dt>出走手当・奨励金</dt><dd class="pos">+${yen(rep.allow)}</dd>` : ''}${rep.income ? `<dt>種付け料収入</dt><dd class="pos">+${yen(rep.income)}</dd>` : ''}${rep.cons ? `<dt>セールへの上場（手取り・主取の手数料）</dt><dd class="${rep.cons > 0 ? 'pos' : 'neg'}">${rep.cons > 0 ? '+' : ''}${yen(rep.cons)}</dd>` : ''}<dt>預託料・飼養費</dt><dd class="neg">−${yen(rep.cost)}</dd>${rep.farm ? `<dt>牧場の維持費（施設・人）</dt><dd class="neg">−${yen(rep.farm)}</dd>` : ''}</dl>`}
     </div>
     <div class="sheet-foot"><button class="btn primary" type="button" data-a="close">${S.year}年${weekLabel()}へ</button></div></div>`, done);
 }

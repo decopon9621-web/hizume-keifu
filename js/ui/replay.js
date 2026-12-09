@@ -1,6 +1,6 @@
 // レース映像とコースの描画
 // 映像は js/ui/racefx（動き・上空から・横から・騎手目線・放送の演出）。ここはモーダルと、コースタブの静止画（drawCourse）。
-// 映像のファイルは index.html では読まず、はじめて映像を開くときまでに読む（js/ui/fxload.js）。映像のコードを呼ぶのはここの startReplay だけ
+// 映像のファイルは index.html では読まず、はじめて映像を開くときまでに読む（js/ui/fxload.js）。映像のコードを呼ぶのはここの startReplay と、馬の詳細の絵（js/ui/horse.js の hpicDraw）だけ
 'use strict';
 
 let replay = null;

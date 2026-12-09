@@ -62,9 +62,48 @@ function retire(h, why) {
   return `${esc(h.nm)}が${why}引退し、乗馬として譲渡されました（${yen(v)}）`;
 }
 
-// 1週間の費用（万円）: 現役馬の預託料、育成馬・繁殖牝馬の飼養費
+// 1週間の費用（万円）: 現役馬の預託料、牧場の馬（育成馬・繁殖牝馬・種牡馬）の飼養費（飼い葉・獣医・装蹄・保険。施設と人の分は下の牧場の維持費）
 // 地方の始め方の自家の2歳は、4月までは育成の費用（実際は3〜4月に厩舎へ入り、能力試験を受ける。デビューは5月の開催から）
-const weeklyCost = () => mine().reduce((a, h) => a + (h.st === 'train' ? (h.loc ? (narMode() && ageOf(h) === 2 && !h.r.n && S.month < 4 ? 2 : locFee(h)) : 14) : h.st === 'young' ? 2 : h.st === 'mare' ? 3 : 0), 0);
+// 種牡馬は自分の牧場で繋養し、繁殖牝馬より飼い葉・運動・種付けの手間が多い分を上に（推し量り）
+const FEED = { young: 2, mare: 2, stud: 3, jra: 14 };
+const horseCost = h => h.st === 'train' ? (h.loc ? (narMode() && ageOf(h) === 2 && !h.r.n && S.month < 4 ? FEED.young : locFee(h)) : FEED.jra) : FEED[h.st] || 0;
+const weeklyCost = () => mine().reduce((a, h) => a + horseCost(h), 0) + farmOut().cost;
+
+// ---- 牧場の維持費（2026年12月。ユーザー「維持費は施設費や人件費固定資産税等の話」「牧場がある以上はなにもかからないてことはなくない？
+//   牧場長の分はいると思うんだけど。オーナー兼任て考えでもいいけど」「設備改修したらその費用とかもかかるよね？」） ----
+// 牧場の馬がいなくても毎週かかる（現役馬は厩舎に預けているので数えない）。値の出どころは docs/mechanics.md「お金」:
+//   施設: base ＋ box × 馬房の数（固定資産税・地代・修繕・光熱・組合の負担金・借入の利子。日本軽種馬協会「軽種馬生産費等調査」2020年度の
+//     繁殖牝馬1頭あたり 租税206・修繕179・地代158・光熱82・負担金71・利子23 千円/年 × 平均11.1頭 ≒ 年800万円。馬房25で 3 ＋ 0.5 × 25 ＝ 週15.5万円 ≒ 年806万円）
+//   人: 牧場長はオーナーが兼ねる（給料なし）。オーナーと家族で crew 頭まで見て、超えると per 頭ごとに1人雇う
+//     （日高の牧場の求人の月給 18〜35万円 → 月22万円＋賞与・社会保険で年約340万円 ＝ 週 wage 万円。1人で見る頭数は推し量り）
+//   馬房: 始めは box0。牧場の馬が馬房より多いと、あふれた分はよその牧場に預ける（1頭 週 out 万円 ＝ 繁殖牝馬・1歳の預託料 1日5,500円。
+//     自分の牧場の飼養費の分は引いて足す）。馬房は牧場の頁で厩舎1棟（bStep 馬房）を build 万円で建てる
+//     （簡易厩舎の業者の価格 1馬房あたり坪25万円〜（2024年）× 約6坪 ≒ 150万円〜 を、ふつうの厩舎として 1馬房200万円に。推し量り）
+const FARM_UPKEEP = { base: 3, box: 0.5, box0: 10, crew: 15, per: 10, wage: 6.5, out: 3.85, build: 1000, bStep: 5 };
+// 前の版の地方の「個人馬主」（S.kind 'owner'。牧場を持たない始め方）は馬房0・維持費0で、牧場の馬はみなよその牧場に預ける
+const farmLess = () => S.kind === 'owner';
+const farmBoxes = () => farmLess() ? 0 : S.box ?? FARM_UPKEEP.box0;
+// いま牧場にいる馬: 育成馬・繁殖牝馬・種牡馬と、牧場で休ませている現役馬（門別の冬と、地方の始め方の2歳の1〜3月。horseCost の牧場の額の馬）
+const atFarm = h => h.st === 'young' || h.st === 'mare' || h.st === 'stud'
+  || (h.st === 'train' && !!h.loc && (isMon(h.loc.at) ? monWinter() : narMode() && ageOf(h) === 2 && !h.r.n && S.month < 4));
+const farmHorses = () => mine().filter(atFarm);
+// あふれてよその牧場に預ける頭数と、その差額（預託料 − 自分の牧場の飼養費）
+function farmOut() {
+  const hs = farmHorses(), n = Math.max(0, hs.length - farmBoxes());
+  return { n, cost: n ? Math.round(n * (FARM_UPKEEP.out - FEED.mare) * 100) / 100 : 0 };
+}
+// 牧場の維持費（万円/週）: 施設と人
+function farmUpkeep() {
+  const U = FARM_UPKEEP, box = farmBoxes(), home = Math.min(farmHorses().length, box), staff = Math.ceil(Math.max(0, home - U.crew) / U.per);
+  const fac = farmLess() ? 0 : U.base + U.box * box;
+  return { fac, staff, wage: staff * U.wage, total: Math.round((fac + staff * U.wage) * 100) / 100, box, home };
+}
+function buildBoxes() {
+  const U = FARM_UPKEEP; if (S.money < U.build) return false;
+  S.money -= U.build; ys().cost += U.build; S.box = farmBoxes() + U.bStep;
+  log(`厩舎を建てる（${U.bStep}馬房・${yen(U.build)}）。馬房は${S.box}に`);
+  return true;
+}
 
 // ---- 自家の種牡馬の種付け（外の繁殖牝馬）と、種付け料の収入 ----
 // 外の繁殖牝馬の頭数（実際の数の目盛り。日本の1年の種付けは BOOK.real 頭）。値の出どころは docs/mechanics.md「自家の種牡馬」:
@@ -520,6 +559,7 @@ function nextWeek(quiet = false, carry = null) {
   for (const h of [...byStatus('train'), ...rvActive()]) if (!raced.has(h.id)) h.fat = Math.max(0, h.fat - 8);
   rgWeek(raced);   // 地方・海外の馬: 地元のレースか、疲れが抜ける（world.js）
   rep.cost = weeklyCost(); S.money -= rep.cost; ys().cost += rep.cost;
+  rep.farm = farmUpkeep().total; S.money -= rep.farm; ys().cost += rep.farm;   // 牧場の維持費（馬がいなくてもかかる）
   const prev = S.month;
   S.week++; S.rvPlan = null;
   if (S.week >= WEEKS.length) {
@@ -536,6 +576,7 @@ function nextWeek(quiet = false, carry = null) {
   if (S.act) delete S.act;   // 現役馬の市場の上場は週かぎり（次に市場を見たときに作る。local.js）
   locMoney(rep);   // 地方の始め方: 融資の返済と、資金がマイナスの週の数（local.js）
   locRegrade(rep);   // 南関東の格と組の付け直し（月が替わったあとの基準で）
+  locPinTidy(rep);   // 地方の馬の過ぎた目標と、新しい格で出られなくなった目標を外す（local.js。目標のない馬は何もしない）
   tripConsult(rep);   // 地方の馬の海外の招待競走の相談（expedition.js。地方の馬がいなければ何もしない）
   checkLines(rep);
   for (const h of byStatus('train')) rotTidy(h, rep.notes);   // 過ぎた登録と、もう出られない登録を外す
@@ -552,7 +593,7 @@ function nextWeek(quiet = false, carry = null) {
   // 見ただけで閉じて開き直すと引き直して変わっていた（読み込み直しで天気や相手を引き直せた）
   ensureWeather(); if (S.rv) rvPlanMake();
   render(); save();
-  if (!show) { if (!quiet) toast(`${weekLabel()}へ（${rep.cost ? `費用 −${yen(rep.cost)}` : '出走なし'}）`); return false; }
+  if (!show) { if (!quiet) toast(`${weekLabel()}へ（費用 −${yen(rep.cost + rep.farm)}）`); return false; }
   if (carry) rep.notes.unshift(`この週の前に${carry.n}週を進めました（その間の費用 −${yen(carry.cost)}）`);
   for (const r of vids) queueModal(() => showReplay(r));
   queueModal(() => showReport(rep));
@@ -567,7 +608,7 @@ function skipWeeks() {
   let n = 0, cost = 0;
   for (let i = 0; i < 12; i++) {
     if (modalOn || entryCount() || locWeekCount()) break;
-    const c = weeklyCost();
+    const c = weeklyCost() + farmUpkeep().total;
     if (nextWeek(true, n ? { n, cost } : null)) return;
     n++; cost += c;
   }

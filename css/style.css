@@ -150,6 +150,8 @@ main.view{padding-block:18px 72px}
 .notes-bar{display:flex;flex-direction:column;gap:6px;margin:0;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .notes-bar li{list-style:none;display:flex;gap:10px;align-items:baseline;font-size:14px}
 .notes-bar li .chip{flex:none}
+.farm-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:10px 0 0;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:13px}
+.farm-bar .btn{margin-left:auto}
 
 /* horse lists */
 .list{display:flex;flex-direction:column;border-top:1px solid var(--line);margin:0;padding:0}
@@ -511,6 +513,10 @@ table.tb tr:last-child td{border-bottom:0}
 .p1{color:var(--gold);font-weight:700}
 .rename{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .rename input{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);width:14em;max-width:100%}
+/* 自分の現役馬の絵（ui/horse.js の hpicHtml・hpicDraw）。幅は HPIC.w まで、高さは canvas の width・height の比で取っておく（「絵を見る」のボタン・読み込むあいだも跳ばない） */
+.hpic{position:relative;justify-self:center;line-height:0}
+.hpic canvas{display:block;width:100%;height:auto;border-radius:10px;background:var(--surface-2)}
+.hpic-wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--muted);line-height:1.4}
 
 .race-sheet .race-head{padding:16px 20px 10px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line)}
 .race-head .rh-l{display:flex;align-items:center;gap:10px}

@@ -791,6 +791,8 @@ function migrate(rv = null, opt = {}) {
   clearGameCaches();
   migrateCodes();   // 勝負服の番号を、書いたときの表からいまの表に
   S.ui ||= {}; S.ui.tab ||= 'farm'; S.ui.bSort ||= 'match'; S.ui.bLine ||= 'all';
+  // 牧場の維持費の前のセーブ: いま牧場にいる馬の分の馬房は、もう建ててあったことにする（season.js の FARM_UPKEEP）
+  if (S.box == null && S.horses) { const n = farmHorses().length, U = FARM_UPKEEP; S.box = Math.max(U.box0, Math.ceil(n / U.bStep) * U.bStep); }
   S.ys ||= {}; S.lines ||= {}; S.nicks ||= {}; S.log ||= []; S.market ||= []; S.entries ||= {}; S.loc ||= {};   // S.loc: 南関東の今週の選び・天気（local.js）
   // レーティングの年の表（rating.js）。この仕組みの前のセーブは、読み込んだあとのレースから数え、その週から52週は見立てからの値も使う（S.rtFrom）
   if (!S.rt && !S.rtH) S.rtFrom ??= absWeek();

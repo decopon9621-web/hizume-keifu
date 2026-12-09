@@ -25,10 +25,20 @@ function monthNotes() {
   return n;
 }
 
+// 牧場の馬房と維持費（core/season.js の FARM_UPKEEP）と、厩舎を建てるボタン
+const man1 = v => v >= 100 ? yen(v) : `${+v.toFixed(1)}万円`;
+function farmBar() {
+  const U = FARM_UPKEEP, f = farmUpkeep(), o = farmOut(), n = farmHorses().length;
+  if (farmLess()) return `<div class="farm-bar"><span>牧場を持たない始め方です。牧場で過ごす馬は、よその牧場に預けます（1頭 週${man1(U.out)}）${n ? `。いま${n}頭` : ''}</span></div>`;
+  return `<div class="farm-bar"><span>馬房 ${f.box}（牧場の馬 ${n}頭${o.n ? `・<b class="neg">${o.n}頭はよその牧場に預託</b>` : ''}）</span>`
+    + `<span>牧場の維持費 週${man1(f.total)}（施設 ${man1(f.fac)}・${f.staff ? `人 ${f.staff}人 ${man1(f.wage)}` : '牧場長はオーナーが兼ねる'}）</span>`
+    + `<button class="btn sm" type="button" data-a="buildbox" data-arm="${yen(U.build)}で建てる（維持費 週+${man1(U.box * U.bStep)}）"${S.money < U.build ? ' disabled' : ''}>厩舎を建てる（${U.bStep}馬房・${yen(U.build)}）</button></div>`;
+}
+
 function farmView() {
   const hs = mine().filter(h => h.st !== 'gone');
   const notes = monthNotes();
-  let html = notes.length ? `<ul class="notes-bar">${notes.map(([k, t]) => `<li><span class="chip turf">${k}</span><span>${t}</span></li>`).join('')}</ul>` : '';
+  let html = (notes.length ? `<ul class="notes-bar">${notes.map(([k, t]) => `<li><span class="chip turf">${k}</span><span>${t}</span></li>`).join('')}</ul>` : '') + farmBar();
   if (!hs.length && narMode()) {   // 地方の始め方（docs/design/nar/start.md）
     html += `<section class="starter" style="margin-top:18px">
       <h2>はじめの一歩（地方の馬主・牧場）</h2>

@@ -1235,7 +1235,7 @@ function fxPartsCheck() {
   return r;
 }
 
-// 絵を画像に戻す（一度だけ）。ゲームは、はじめて映像を開くとき（js/ui/fxload.js の fxVideoReady。走る馬のコマだけで約 120MB を使うので、映像を見るまで戻さない）。
+// 絵を画像に戻す（一度だけ）。ゲームは、はじめて映像を開くとき（js/ui/fxload.js の fxVideoReady。走る馬のコマだけで約 120MB を使うので、映像を見るまで戻さない）か、自分の現役馬の詳細で「絵を見る」を押したとき（js/ui/horse.js の hpicPaint。開いただけでは戻さない）。
 // 道具とテストのページは、このファイルを読んだときに
 function fxPartsStart() {
   if (FX_PT.started) return;

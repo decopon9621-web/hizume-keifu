@@ -81,6 +81,7 @@ function startNew() {
   // claude.ai を読み終える前に始めて、見せていない新しい版が claude.ai にあったときは、上書きしない（save.js の initStore）
   // 地方の始め方: 資金と、モード・地元・出発点（中央のときは S の中身を前のまま）
   const mode = ngMode();
+  S.box = FARM_UPKEEP.box0;   // 牧場の馬房（core/season.js。読み込みの migrate が「維持費の前のセーブ」と間違えないように、新しいゲームは始めから持つ）
   if (mode !== 'jra') { S.money = NG_MONEY.nar; S.mode = 'nar'; S.home = '大井'; S.kind = 'farm'; S.ui.raceView = 'local'; }   // S.home: 新しく入る馬の預け先の既定（市場の行き先で替わる）
   slotSwitch(slotOf(S));   // 中央と地方は別の置き場所に書く（save.js の SLOT。もう片方のセーブは残る）
   clearGameCaches(); store.loadedAt = 0; store.baseAt = Math.max((bestSave() || {}).at || 0, store.ready && remoteSave() ? remoteSave().at : 0);
