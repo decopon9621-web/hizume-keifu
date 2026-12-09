@@ -25,7 +25,7 @@ const RG = {
 // 前の版（2026年12月まで）の地域の1世代の頭数。前のセーブの世界の地域の世代を、いまの頭数まで足す（rgTopUp）ときと、とても古いセーブの世代の並べ直し（rgResex）に使う
 const RG_PC0 = { nar: 40, us: 16, eu: 16, hk: 8, au: 10, me: 4, kr: 6 };
 // 国 → 地域。地域の国の割合（新しい世代の所属）は型の馬の数から（rgCtryW）
-const RG_OF = { 英国: 'eu', アイルランド: 'eu', フランス: 'eu', 米国: 'us', 香港: 'hk', 豪州: 'au', UAE: 'me', サウジ: 'me', 韓国: 'kr' };
+const RG_OF = { 英国: 'eu', アイルランド: 'eu', フランス: 'eu', 米国: 'us', 香港: 'hk', 豪州: 'au', ニュージーランド: 'au', UAE: 'me', サウジ: 'me', 韓国: 'kr' };   // ニュージーランド: カラカのセリだけ（豪州の地域の群れと種牡馬。ニュージーランドの種牡馬は表にない）
 const rgOn = () => typeof NAR_SEED === 'object';
 const rgOvsOn = () => typeof OVS_SEED === 'object';
 const rgUsed = rg => rg === 'nar' ? rgOn() : rgOvsOn();
@@ -428,7 +428,9 @@ function applyOvsStud() {
 }
 // 為替（円）: js/data/races.js の FX から、毎年1月に少し動く（S.fx。上下は表の値の0.75〜1.3倍）
 const FX_DRIFT = { sd: 0.05, lo: 0.75, hi: 1.3, keys: ['USD', 'EUR', 'GBP', 'AUD'] };
-const fxNow = cur => (S && S.fx && S.fx[cur]) || FX[cur] || 100;
+// NZドル（カラカのセリ）は豪ドルと同じ割合で動かす（表の値の比のまま。毎年引く乱数を増やさないので、世界の乱数の流れは前と同じ）
+const FX_TIED = { NZD: 'AUD' };
+const fxNow = cur => FX_TIED[cur] ? Math.round(FX[cur] * fxNow(FX_TIED[cur]) / FX[FX_TIED[cur]] * 10) / 10 : (S && S.fx && S.fx[cur]) || FX[cur] || 100;
 function fxYear() {
   S.fx ||= {};
   for (const c of FX_DRIFT.keys) S.fx[c] = Math.round(clamp(fxNow(c) * Math.exp(FX_DRIFT.sd * gauss()), FX[c] * FX_DRIFT.lo, FX[c] * FX_DRIFT.hi) * 10) / 10;
@@ -436,7 +438,7 @@ function fxYear() {
 // 現地の通貨の額 → 万円（base: 表の為替で）
 const ovsYen = (v, cur, base = false) => feeRound(v * (base ? FX[cur] : fxNow(cur)) / 10000);
 const ovsFeeNow = s => ovsYen(s.ovs.fee, s.ovs.cur);
-const CUR_SIGN = { USD: '$', EUR: '€', GBP: '£', AUD: 'A$' };
+const CUR_SIGN = { USD: '$', EUR: '€', GBP: '£', AUD: 'A$', NZD: 'NZ$' };
 const ovsFeeText = s => `${CUR_SIGN[s.ovs.cur] || ''}${s.ovs.fee.toLocaleString()}`;
 // 海外での種付けの費用（万円の目安）: 牝馬の輸送（往復）・現地の預け料（約4か月。欧州 1日40ユーロ、米国 1日35ドル）・輸出と輸入の検疫
 const OVS_TRIP = { 米国: { ship: 600, days: 120, day: ['USD', 35] }, 英国: { ship: 700, days: 120, day: ['EUR', 40] }, アイルランド: { ship: 700, days: 120, day: ['EUR', 40] }, フランス: { ship: 700, days: 120, day: ['EUR', 40] }, quar: 40 };
@@ -446,7 +448,7 @@ function ovsTrip(s) {
 }
 // プレイヤーが付けられる海外の種牡馬か（北半球の国）
 const ovsBreedable = s => !s.ovs || !!OVS_TRIP[s.ovs.ctry];
-// 海外の繁殖牝馬を輸入する費用（万円の目安。片道の輸送と検疫）
-const OVS_IMPORT = { 米国: 330, 英国: 380, アイルランド: 380, フランス: 380, 豪州: 280, 香港: 250, UAE: 350, サウジ: 350, 韓国: 150 };
+// 海外の繁殖牝馬を輸入する費用（万円の目安。片道の輸送と検疫）。ニュージーランドは公表の額が見つからない（NZB の空輸の表も日本行きは問い合わせ）ので豪州と同じ
+const OVS_IMPORT = { 米国: 330, 英国: 380, アイルランド: 380, フランス: 380, 豪州: 280, ニュージーランド: 280, 香港: 250, UAE: 350, サウジ: 350, 韓国: 150 };
 const importCost = h => h && h.rg && !rgHomeJP(h) ? OVS_IMPORT[h.blk] || 350 : 0;
 applyOvsStud();

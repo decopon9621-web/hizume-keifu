@@ -45,6 +45,17 @@ const LOC_KUMI_NM = ['五六', '三四', '一二'];
 // 格の並び（番組の早いRほど下の格）
 const LOC_ORDER = ['2n', '2', '3', 'C3', 'C2', 'C1', '2s', '3s', 'C2s', 'C1s', 'B3', 'B2', 'B1', 'B3s', 'B2s', 'B1s', 'A2', 'A1'];
 const locKindNm = k => k === '2n' ? '2歳新馬' : k === '2' ? '2歳' : k === '3' ? '3歳' : k === 'A1' ? 'オープン' : k.replace(/s$/, '');
+// 戦績の行に残す地元のレースの格（races.js の raceCond）: 出られる格（選抜特別・組も）。2・3歳戦は新馬・選抜・一般、門別は番組の名前（アタックチャレンジなど）
+function locCondName(rc) {
+  const kind = locKind(rc.lk); if (!kind) return '';
+  const k = (rc.lk || '').replace(/^m(?=[23ABC])/, ''), sel = kind.sel ? '選抜' : '';
+  if (kind.nm) return kind.nm;
+  if (/^[23]/.test(k)) return k === '2n' ? '新馬' : sel || '一般';
+  if (rc.lk === 'A1') return 'オープン';
+  if (rc.mon && kind.kumi && rc.kumi != null) return MON_KUMI.C4.nm[rc.kumi];   // 門別の C4 の組（C4-1 がいちばん上）
+  const g = (rc.gs || kind.g || []).join('・') + sel;
+  return kind.kumi && rc.kumi != null ? `${g}（${LOC_KUMI.nm[rc.kumi]}の組）` : g;
+}
 // 1日の約束: どの格の馬にも開催ごとに出られるレースがあるように、日ごとに必ず置く格（B2 と B1 は日目で入れ替え、A1・A2 は3日に2日）。
 // 3歳戦は1〜6月は1日2つ、7〜10月は1つ。2歳戦は5月から（新馬は10月まで）
 function locDayPlan(d, m) {

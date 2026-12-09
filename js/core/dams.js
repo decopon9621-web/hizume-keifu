@@ -90,12 +90,18 @@ function anonDam(cid, cby, avoid, used, q = 0, depth = DAM.depth, nm = null, si 
   if (S) { anonSync(); anonReg(cid, d); }
   return d;
 }
-// 母系の牝馬の名前: 生きている馬の名前（used）と、同じ母系の中だけは重ねない。used には足さない（名前の組み合わせは約1,500しかなく、
-// 母系の5頭ずつを足すと、すぐに生きている馬の名前が尽きる）
+// 母系の牝馬の名前: 生きている馬の名前（used）と、同じ母系の中だけは重ねない。used には足さない（母系の5頭ずつを足すと、生きている馬の名前の組が早く尽きる）。
+// 前の部品は NPC_PRE（自分の冠名と重なるものを除く）と足す言葉（NR_WORDS）、後ろは npcName の語尾で、約4万2千通り（9文字まで。前と後ろは同じ言葉にしない）。
+// NPC_PRE と語尾の約1,500通りだけのころは、冠名のある馬主の馬の名前と重なって尽き、母系の牝馬の約4分の1が「ミチノク＋数字」（npcName の最後の手段）になっていた
+let DAM_PRE = null, DAM_PRE_KAN;
 function damName(used, own) {
-  const pre = NPC_PRE.filter(p => !(S && S.kan && (p.startsWith(S.kan) || S.kan.startsWith(p))));
-  NPC_TAIL ||= [...new Set([...NPC_SUF, ...NAME_PARTS])];
-  for (let i = 0; i < 60; i++) { const n = pick(pre) + pick(NPC_TAIL); if (n.length <= 9 && !used.has(n) && !own.has(n)) { own.add(n); return n; } }
+  const kan = S && S.kan || '';
+  if (!DAM_PRE || DAM_PRE_KAN !== kan) { DAM_PRE = [...new Set([...NPC_PRE, ...NR_WORDS])].filter(p => !(kan && (p.startsWith(kan) || kan.startsWith(p)))); DAM_PRE_KAN = kan; }
+  NPC_TAIL ||= [...new Set([...NPC_SUF, ...NAME_PARTS, ...NR_WORDS])];
+  for (let i = 0; i < 60; i++) {
+    const a = pick(DAM_PRE), b = pick(NPC_TAIL), n = a + b;
+    if (a !== b && n.length <= 9 && !used.has(n) && !own.has(n) && !ownKan(n) && !realNm(n)) { own.add(n); return n; }   // realNm: 実在の馬の名前（races.js）
+  }
   return npcName(used);
 }
 // 母が名簿にいない馬に母系を持たせる（古いセーブ・最初の世代のライバル）。若駒セールの馬の母（名前と父だけの { nm, si }）は、それを母にして上の代を足す。

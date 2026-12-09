@@ -268,15 +268,23 @@ const gradeRank = g => g === 'G1' || g === 'Jpn1' ? 4 : g === 'G2' || g === 'Jpn
 
 // 架空の馬の名前。プレイヤーの冠名と同じ頭は使わない（自分の馬と見分けがつくように）
 const ownKan = n => !!(S && S.kan && n.startsWith(S.kan));
-// 馬主（o）が冠名を使うなら冠名＋語尾、使わなければ語尾を2つ（どの馬主の冠名とも同じ頭にならないもの）。
-// 語尾は NPC_SUF と自分の馬の名前の部品を合わせて約1,300通り。JRAの馬名は9文字まで。それでも取れなければ番号を付けて重ならないようにする
+// 血統表にいる実在の馬の名前（REAL。読み込みのときに作り、あとは変わらない）は付けない。部品を足すと「ラッキー＋ライラック」のように実在の名前ができ、
+// 名牝と同じ名前と生年の母は名牝につなぎ直される（dams.js の damLink）ので
+let REAL_NM = null;
+const realNm = n => (REAL_NM ||= new Set(Object.values(REAL).map(h => h.nm))).has(n);
+// 馬主（o）が冠名を使うなら冠名＋語尾、使わなければ語尾を2つ（同じ語尾を重ねない。どの馬主の冠名とも同じ頭にならないもの）。JRAの馬名は9文字まで。
+// 語尾（NPC_TAIL）は NPC_SUF・自分の馬の名前の部品・足す言葉（NR_WORDS。js/data/names.js）の 229 で、冠名ごとに約229通り・冠名なしで約4万3千通り。
+// 冠名の名前が取れなければ（その馬主の馬が多い）冠名なしの名前に。それも60回で取れなければ、全部の組を順に見る。番号を付けた名前（ミチノク＋数字）は組を使い切ったときだけ
 let NPC_TAIL = null;
 function npcName(used, o) {
   const kan = owKan(o), kans = owWorld().kans;
-  NPC_TAIL ||= [...new Set([...NPC_SUF, ...NAME_PARTS])];
-  for (let i = 0; i < 60; i++) {
-    const n = kan ? kan + pick(NPC_TAIL) : pick(NPC_TAIL) + pick(NPC_TAIL);
-    if (n.length <= 9 && !used.has(n) && (kan || !(ownKan(n) || kans.some(k => n.startsWith(k))))) { used.add(n); return n; }
+  NPC_TAIL ||= [...new Set([...NPC_SUF, ...NAME_PARTS, ...NR_WORDS])];
+  const T = NPC_TAIL, free = (a, b) => { const n = a + b; return a !== b && n.length <= 9 && !used.has(n) && !ownKan(n) && !kans.some(k => n.startsWith(k)) && !realNm(n) ? n : null; };
+  if (kan) for (let i = 0; i < 60; i++) { const t = pick(T), n = kan + t; if (t !== kan && n.length <= 9 && !used.has(n) && !realNm(n)) { used.add(n); return n; } }   // 冠名と同じ言葉の語尾（ホタルホタル）にしない
+  for (let i = 0; i < 60; i++) { const n = free(pick(T), pick(T)); if (n) { used.add(n); return n; } }
+  for (let k = 0, s = Math.floor(rnd() * T.length * T.length); k < T.length * T.length; k++) {
+    const j = (s + k) % (T.length * T.length), n = free(T[Math.floor(j / T.length)], T[j % T.length]);
+    if (n) { used.add(n); return n; }
   }
   let n; do { n = 'ミチノク' + Math.floor(rnd() * 9000 + 1000); } while (used.has(n));
   used.add(n); return n;
@@ -846,6 +854,39 @@ const histRow = (rc, pos, rn, res) => [S.year, S.month, rc.nm, rc.g ? gradeText(
 // 自分の馬の戦績の数（引退までの全部。JRA の馬はふつう40戦もしないが、地方の馬は年に10〜12戦を10歳まで走れるので、その分も入る数に）
 const HIST_OWN = 200;
 
+// ---- 自分の馬が走ったレースの条件と記録（ユーザー「走ったレースは格を表示するのも必要」「レースの結果やレースの出走条件とかもみたい」「ほかの馬の結果も観れると」「レース映像も見直せると」） ----
+// 自分の馬の戦績の行の24番目にレースの条件（raceCond）、25番目に記録の鍵（rresKey）を足す（ライバルの行には足さない。数が多くセーブが重くなる）。
+// 記録（S.rres。[鍵, 中身] の並びで古い順）は結果の表と映像に要る項目だけを、新しい RRES_MAX レースまで残す（1レース 約2〜3KB）。
+// 映像は同じ記録から同じ動きになる（fxMotion はレースの id と各馬の時計・通過順で決まる）。勝負服の色は書いたときの番号のまま（表が変わると色がずれる）
+const RRES_MAX = 60;
+const RRES_RN = ['no', 'waku', 'nm', 'nm0', 'mine', 'hid', 'rid', 'sx', 'gel', 'age', 'w', 'inc', 'mk', 'jkNm', 'time', 'ti', 'margin', 'passTxt', 'style', 'up', 'pop', 'odds',
+  'bw', 'bwd', 'tr', 'blk', 'local', 'trNm', 'owNm', 'take', 'stop', 'stopAt', 'silk', 'coat', 'qi', 'grp', 'kk', 'dk', 'pass', 'rel'];
+const AGE_COND = { 2: '2歳', 3: '3歳', '3+': '3歳以上', '4+': '4歳以上' };
+// レースの条件の文: 格（地方の地元のレースは出られる格と選抜・組。local.js の locCondName）・年齢と性・斤量・1着賞金
+function raceCond(rc) {
+  const c = rc.sg ? rc.sg : rc.loc || rc.mon ? locCondName(rc) : rc.g ? gradeText(rc) : (CLS[rc.cls] || {}).nm || '';
+  return [c, (AGE_COND[rc.age] || '') + (rc.sex === 'F' ? '牝馬' : ''), rc.wt || '', rc.prize ? `1着${yen(rc.prize)}` : ''].filter(Boolean).join('・');
+}
+const rresKey = res => `${res.y}|${res.rc.id}`;
+// 自分の馬の出たレースを記録する（applyResult の終わり。取り分 take が付いたあと）
+function rresSave(res) {
+  const rc = {};
+  for (const [k, v] of Object.entries(res.rc)) if (v == null || typeof v !== 'object') rc[k] = v;   // 文字・数・真偽の項目だけ（番組の配列などは持たない）
+  const num = v => typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v;   // 時計などは1000分の1秒まで（映像の動きは時計の小数3桁で決まる）
+  const R = res.runners.map(r => { const a = RRES_RN.map(k => num(r[k] ?? null)); while (a.length && a[a.length - 1] == null) a.pop(); return a; });
+  const key = rresKey(res), x = { rc, v: res.venue, go: res.going, wx: res.weather, pc: res.pace, f3: res.f3, l3: res.l3, x: res.x, sp: res.spread, fo: res.fouls || [], y: res.y, m: res.m, wk: res.wk, R };
+  S.rres = (S.rres || []).filter(e => e[0] !== key); S.rres.push([key, x]);
+  if (S.rres.length > RRES_MAX) S.rres.splice(0, S.rres.length - RRES_MAX);
+}
+// 記録をレースの結果の形に戻す（showReplay にそのまま渡せる）。なければ null
+function rresLoad(key) {
+  const e = (S.rres || []).find(e => e[0] === key); if (!e) return null;
+  const x = e[1];
+  return { rc: { ...x.rc }, venue: x.v, going: x.go, weather: x.wx, pace: x.pc, f3: x.f3, l3: x.l3, x: x.x, spread: x.sp, fouls: x.fo, y: x.y, m: x.m, wk: x.wk, seen: true,
+    runners: x.R.map(a => { const r = {}; RRES_RN.forEach((k, i) => { if (a[i] != null) r[k] = a[i]; }); return r; }) };
+}
+const rresHas = key => !!key && (S.rres || []).some(e => e[0] === key);
+
 function applyResult(res, rep) {
   const rc = res.rc, y = ys(); let tot = 0;
   rvPromote(res);   // 名前のある馬の水準のレースを勝った・重賞で2着の名前のない馬は、ライバルになる（rivals.js。このレースから戦績・リーディング・重賞の記録に入る）
@@ -886,6 +927,7 @@ function applyResult(res, rep) {
     h.bwL = rn.bw; h.bwV = rn.bwV;   // 馬体重（次の増減のもと）
     if (rn.jkMiss) rep.notes.push(`${esc(h.nm)}：${rn.jkMiss.want ? `${esc(rn.jkMiss.want)}騎手は${esc(rn.jkMiss.why)}のため、` : ''}${esc(rn.jkNm)}騎手が騎乗しました`);
     h.hist.unshift(histRow(rc, pos, rn, res));
+    h.hist[0][23] = raceCond(rc); h.hist[0][24] = rresKey(res);   // レースの条件と記録の鍵（自分の馬の行だけ。記録は下の rresSave）
     if (h.hist.length > HIST_OWN) h.hist.length = HIST_OWN;
     // 週単位: 1走で疲労が溜まり、走らない週に8ずつ抜ける
     h.fat = clamp(fatAfter(h.fat, rc, h), 0, 100);
@@ -904,6 +946,7 @@ function applyResult(res, rep) {
       }
     }
   });
+  if (res.runners.some(r => r.mine)) rresSave(res);   // 戦績の表から結果と映像を見直す記録（上の rresSave）
   return tot;
 }
 

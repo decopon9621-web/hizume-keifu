@@ -29,8 +29,9 @@ SALES.forEach(s => { const d = mdDate(s.md[s.md.length - 1]); d.setDate(d.getDat
 // 開催日の表示（1/21(水)、7/13(月)〜14(火)）
 const saleDays = s => s.md.map((md, i) => { const t = mdLabel(md); return i && md.slice(0, 2) === s.md[0].slice(0, 2) ? t.replace(/^\d+\//, '') : t; }).join('〜');
 // 何を売るセールか
-// 海外のセール（js/core/ovssale.js の s.ovs）は1歳か繁殖牝馬
-const saleWhat = s => s.ovs ? (s.ovs.what === 1 ? '1歳' : '繁殖牝馬') : s.mare ? '繁殖牝馬' : s.mk.map(k => MK[k].age >= 2 ? '2歳' : MK[k].age ? '1歳' : '当歳').join('・');
+// 海外のセール（js/core/ovssale.js の s.ovs）は当歳・1歳・2歳（what が年齢の数）か繁殖牝馬（'mare'）
+const OVS_WHAT = { 0: '当歳', 1: '1歳', 2: '2歳', mare: '繁殖牝馬' };
+const saleWhat = s => s.ovs ? OVS_WHAT[s.ovs.what] || '繁殖牝馬' : s.mare ? '繁殖牝馬' : s.mk.map(k => MK[k].age >= 2 ? '2歳' : MK[k].age ? '1歳' : '当歳').join('・');
 // 上場する頭数（ゲームの中。若駒のセールは実際の上場の7分の1（season.js の SALE_SCALE）、海外のセールは14分の1（ovssale.js の OVS_SALE_SCALE）。繁殖牝馬のセールは maresale.js の MSALE）
 const saleSize = s => s.ovs ? OVS_LOTS[s.k] || 8 : s.mare ? MSALE[s.mare].lots : s.mk.reduce((a, k) => a + MK[k].n, 0);
 

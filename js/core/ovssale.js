@@ -6,7 +6,7 @@
 'use strict';
 
 // ゲームの上場頭数: 実際の上場頭数の14分の1（OVS_SALE_SCALE。国内の若駒セールは7分の1。前は平方根のおよそ5分の2で、キーンランド9月25頭）。
-// キーンランド9月 約279頭・キーンランド11月 約169頭・マジックミリオンズ 93頭など
+// キーンランド9月 約279頭・キーンランド11月 約169頭・マジックミリオンズ 93頭など。小さいセールは国内と同じく20頭から（season.js の SALE_MIN。サラトガ 13 → 20頭、アルカナ8月 19 → 20頭）
 // 国内のセールは2026年12月に7分の1にしたが（JRA の世界を倍に）、海外のセールは14分の1のまま（海外の世界は1世代 米国40頭などで、国内の割合とは結びつかない。上場馬を作る重さもある）
 const OVS_SALE_SCALE = 14;
 const OVS_LOTS = Object.fromEntries(OVS_SALES.map(o => [o.k, saleLotsOf(o.lots[0], OVS_SALE_SCALE)]));
@@ -38,19 +38,24 @@ function Pinv01(p) {
   return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
-// 上場馬を作る（市場ではじめて見るとき。sales.js の saleStock から）。1歳は海外の種牡馬 × 名前のない外国の母、繁殖牝馬は名前のない外国の牝馬と海外のライバルの牝馬
+// 若駒のセールか（what が年齢の数: 0 当歳・1 1歳・2 2歳。繁殖牝馬のセールは 'mare'）
+const ovsYoung = o => typeof o.what === 'number';
+// 上場馬を作る（市場ではじめて見るとき。sales.js の saleStock から）。若駒は海外の種牡馬 × 名前のない外国の母、繁殖牝馬は名前のない外国の牝馬と海外のライバルの牝馬
+// 1歳はまずその地域の群れの仔。当歳（11月の当歳セール）と2歳（ブリーズアップ）は群れの仔を使わず、みな作った母の仔（群れの仔は1歳のセリと世代の数に合わせてあるので動かさない）。
+// 2歳は国内の2歳のセールと同じく、厩舎に入る形（st 'train'）で、育成の運まで分かっている
 function ovsStock(s, r) {
   const o = s.ovs, rg = RG_OF[o.ctry], used = rvNames(), lots = [], n = OVS_LOTS[o.k] || 8;
-  for (const h of S.market) { used.add(h.nm); if (h.dam && h.dam.nm) used.add(h.dam.nm); }   // 同じ週に作ったほかのセールの上場馬と、その名前のない母の名前とも重ならないように（1歳の名前は「母の名前の生年」）
+  for (const h of S.market) { used.add(h.nm); if (h.dam && h.dam.nm) used.add(h.dam.nm); }   // 同じ週に作ったほかのセールの上場馬と、その名前のない母の名前とも重ならないように（若駒の名前は「母の名前の生年」）
   // 父の候補は、生年ごとに1回だけ作る（ovsPool は種牡馬の表とライバルの全部をなめるので、上場馬ごとに作ると頭数 × 世界の大きさの仕事になる）
   const pools = new Map(), poolOf = (by, key, f) => { const k = key + by; if (!pools.has(k)) pools.set(k, ovsPool(rg, by).filter(f)); return pools.get(k); };
-  if (o.what === 1) {
-    const by = S.year - 1, pool = poolOf(by, 's', x => !x.s.st);   // 1歳: 前の年に生まれた仔（父は供用中の種牡馬）
-    for (const h of ovsHerdLots(o, rg, by, n)) { used.add(h.nm); lots.push(h); }   // まずその国の群れの仔（母は海外のライバルの引退した牝馬）
+  if (ovsYoung(o)) {
+    const by = S.year - o.what, pool = poolOf(by, 's', x => !x.s.st);   // その年齢の仔（父は供用中の種牡馬）
+    if (o.what === 1) for (const h of ovsHerdLots(o, rg, by, n)) { used.add(h.nm); lots.push(h); }   // 1歳はまずその国の群れの仔（母は海外のライバルの引退した牝馬）
     for (let i = lots.length; i < n && pool.length; i++) {
       const fid = 'h' + (S.nid++), sire = drawSire(pool), u = ovsDam(used, rg, fid, by, poolOf);
       const h = makeFoal(sire, u.m, by, fid);
-      Object.assign(h, { mk: true, home: false, sale: o.k, st: 'young', dam: u.rec, nm: `${u.m.nm}の${by}`, ovs: o.ctry });
+      Object.assign(h, { mk: true, home: false, sale: o.k, st: o.what >= 2 ? 'train' : 'young', dam: u.rec, nm: `${u.m.nm}の${by}`, ovs: o.ctry });
+      if (o.what >= 2) revealDevelopment(h);
       lots.push(h);
     }
     // 値打ちの順（父の種付け料と、両親から見込める能力。若駒セールと同じ youngWorth）に、実際の分布の値段を付ける（運も少し混ぜる）
@@ -86,7 +91,8 @@ function ovsStock(s, r) {
 // 選び方は母の値打ちの順位の得点に e^(q × z) の重み（OVS_HQ。若駒のセールの LOT_Q と同じ形。セレクトの性格のセールは良い母の仔）。
 // 上場馬は自分の馬と同じ形（makeFoal）で、印 hd と地域 hrg を付ける。買われなければ、その地域の世代になるまで育っている仔として世界に戻る（sales.js の closeSales → herd.js の herdUnsold）。
 // 名前は「母の名前の生年」（作った母の仔と同じ）
-const OVS_HQ = { ftsar: 0.8, tatoct: 0.6, arqaug: 0.6, easter: 0.6, mmgc: 0.3, keesep: 0.2, orby: -0.2 };
+// 冬から春に足した豪州とニュージーランドの1歳（中央値 カラカ NZ$10万・プレミア A$9万・クラシック A$7万。マジックミリオンズ A$15万・イースター A$35万）は、値段の順に 0.1・0.1・−0.1
+const OVS_HQ = { ftsar: 0.8, tatoct: 0.6, arqaug: 0.6, easter: 0.6, mmgc: 0.3, keesep: 0.2, karaka: 0.1, inglispremier: 0.1, inglisclassic: -0.1, orby: -0.2 };
 const ovsHerdPend = (rg, by) => (S.rv && S.rv.pend || []).filter(p => p[0] === by && p[3] === rg && !p[4]);
 function ovsHerdN(o, rg, by, n) {
   if (!S.rv || !rg || !herdCap(rg)) return 0;
@@ -136,7 +142,7 @@ function buyOvs(id) {
   const k = salesOpen().map(r => r.k).find(k => ovsLots(k).some(x => x.h.id === id)); if (!k) return;
   const x = ovsLots(k).find(x => x.h.id === id), h = x.h, price = x.yen + x.imp, px = h.pxc;
   if (S.money < price) { toast('資金が足りません', 'bad'); return; }
-  if (h.st === 'young') { h.price = price; buyYoung(id); return; }
+  if (ovsYoung(x.o)) { h.price = price; buyYoung(id); return; }   // 当歳・1歳・2歳（2歳は厩舎に入る形 'train'。国内の2歳のセールと同じ買い方）
   S.money -= price; ys().buy += price; saleBought(k, price);
   if (S.rv && S.rv.list[id] === h) { delete S.rv.list[id]; for (const kk of ['block', 'gwH', 'gel', 'retY', 'rg', 'blk', 'saleK']) delete h[kk]; Object.assign(h, { bv: h.bv || rvBv(h), dg: distType(h.d), bvd: bvdOf(h), mat: r1(hashN('rvmat', h.id) * GEN.sM), devDone: true, f: [], titles: h.titles || [], hist: h.hist || [], fat: 0, home: false, wasRival: true }); }
   else S.market = S.market.filter(m => m !== h);
@@ -150,15 +156,15 @@ function buyOvs(id) {
 const ovsPxText = (o, px) => px ? `${CUR_SIGN[o.cur] || ''}${px.toLocaleString()}${o.gns ? 'ギニー' : ''}・` : '';
 
 // ---- 自分の馬を海外のセールに出す ----
-// 出せる馬: そのセールの売り物（1歳のセールは自分の1歳、繁殖馬のセールは自分の繁殖牝馬）。見込みの値段は、その馬の値打ちを上場馬の値打ちの並びに入れた順位の値段
+// 出せる馬: そのセールの売り物（若駒のセールはその年齢の自分の若駒（厩舎に入る前）、繁殖馬のセールは自分の繁殖牝馬）。見込みの値段は、その馬の値打ちを上場馬の値打ちの並びに入れた順位の値段
 function ovsConsignable(k) {
   const o = ovsSaleOf(k); if (!o) return [];
-  return mine().filter(h => o.what === 1 ? h.st === 'young' && ageOf(h) === 1 : h.st === 'mare');
+  return mine().filter(h => ovsYoung(o) ? h.st === 'young' && ageOf(h) === o.what : h.st === 'mare');
 }
 function ovsEstimate(o, h) {
-  const v = o.what === 1 ? youngWorth(h) : Math.log(Math.max(30, valueOf(h))), e = 0.5 / (OVS_LOTS[o.k] || 8);
+  const v = ovsYoung(o) ? youngWorth(h) : Math.log(Math.max(30, valueOf(h))), e = 0.5 / (OVS_LOTS[o.k] || 8);
   // 値打ちを分布の順位に直す（若駒は値打ちの散らばり 1.0、繁殖牝馬は値段の対数）。順位の端は上場馬の値段と同じ（いちばん上の上場馬の (0.5 ÷ 頭数)）
-  const ref = o.what === 1 ? 0.3 : Math.log(Math.max(30, 300)), q = clamp(1 - normCdf((v - ref) / 1.0), e, 1 - e);
+  const ref = ovsYoung(o) ? 0.3 : Math.log(Math.max(30, 300)), q = clamp(1 - normCdf((v - ref) / 1.0), e, 1 - e);
   return ovsPriceAt(o, q);
 }
 const normCdf = z => 0.5 * (1 + Math.tanh(0.7978845608 * (z + 0.044715 * z ** 3)));
@@ -186,15 +192,15 @@ function ovsSaleView() {
     const s = SALE_BY[r.k], o = s.ovs, xs = ovsLots(o.k), byH = new Map(xs.map(x => [x.h, x])), mineC = ovsConsignable(o.k);
     const fees = [o.gns ? 'ギニー（×1.05）' : '', o.prem ? `買い手の手数料 ${Math.round(o.prem * 100)}%` : '', o.tax ? `消費税 ${Math.round(o.tax * 100)}%` : ''].filter(Boolean).join('・') || '買い手の手数料なし（売り手が払う）';
     // 一覧は並べ替え・牡牝・ページ分け（market.js の lotView）。並べ替えの値段は円（輸入の費用は同じセールでみな同じ）
-    const L = lotView(o.k, xs.map(x => x.h), h => byH.get(h).yen, h => row(byH.get(h)), o.what === 1 ? 'young' : 'mare');
+    const yg = ovsYoung(o), L = lotView(o.k, xs.map(x => x.h), h => byH.get(h).yen, h => row(byH.get(h)), yg ? 'young' : 'mare');
     function row({ h, yen: y, imp }) {
       const s2 = H(h.si), d = H(h.da), ds = d ? H(d.si) : h.dam ? H(h.dam.si) : null, pg = h.preg && H(h.preg.si);
-      return `<li class="mk"><div class="mk-main"><div class="ttl"><button class="linkish" type="button" data-a="${h.st === 'young' ? 'mkinfo' : 'horse'}" data-id="${h.id}"><b>${esc(h.nm)}</b></button><span class="small muted">${h.sx === 'M' ? '牡' : '牝'}${ageOf(h)}${h.saleK ? ' ・ 元ライバル' : ''}</span></div>
+      return `<li class="mk"><div class="mk-main"><div class="ttl"><button class="linkish" type="button" data-a="${yg ? 'mkinfo' : 'horse'}" data-id="${h.id}"><b>${esc(h.nm)}</b></button><span class="small muted">${h.sx === 'M' ? '牡' : '牝'}${ageOf(h)}${h.saleK ? ' ・ 元ライバル' : ''}</span></div>
         <span class="mk-ped">父 <b>${esc(s2 ? s2.nm : '—')}</b> × 母 <b>${esc(d ? d.nm : h.dam ? h.dam.nm : '—')}</b>${ds ? `<span class="small muted">（母父 ${esc(ds.nm)}）</span>` : ''}</span>
-        <span class="small muted">${h.st === 'young' ? `見立て <span class="stars">${stars(h.ev)}</span> ・ ${distHint(h.d)}` : `${recText(h.r)} ・ ${pg ? `受胎（父 ${esc(pg.nm)}）` : '空胎'}`}</span></div>
+        <span class="small muted">${yg ? `見立て <span class="stars">${stars(h.ev)}</span> ・ ${distHint(h.d)}` : `${recText(h.r)} ・ ${pg ? `受胎（父 ${esc(pg.nm)}）` : '空胎'}`}</span></div>
         <div class="mk-buy"><b class="price">${CUR_SIGN[o.cur] || ''}${h.pxc.toLocaleString()}${o.gns ? 'ギニー' : ''}</b><span class="small muted">${yen(y)}＋輸入 ${yen(imp)}</span><button class="btn primary sm" type="button" data-a="buyOvs" data-id="${h.id}" data-arm="購入を確定" ${S.money < y + imp ? 'disabled' : ''}>購入</button></div></li>`;
     }
-    const cons = mineC.length ? `<p class="small" style="margin:6px 0">自分の${o.what === 1 ? '1歳' : '繁殖牝馬'}を出す: ${mineC.map(h => `<button class="btn sm" type="button" data-a="consignOvs" data-id="${h.id}" data-k="${o.k}" data-arm="${esc(h.nm)}を出す">${esc(h.nm)}（見込み ${CUR_SIGN[o.cur] || ''}${ovsEstimate(o, h).toLocaleString()}）</button>`).join(' ')}<br><span class="muted">売り手の手数料 ${Math.round((o.sell || 0.05) * 100)}%・片道の輸送 ${yen(OVS_IMPORT[o.ctry] || 350)}。売れなければ主取で戻ります（往復の輸送）</span></p>` : '';
+    const cons = mineC.length ? `<p class="small" style="margin:6px 0">自分の${OVS_WHAT[o.what] || '繁殖牝馬'}を出す: ${mineC.map(h => `<button class="btn sm" type="button" data-a="consignOvs" data-id="${h.id}" data-k="${o.k}" data-arm="${esc(h.nm)}を出す">${esc(h.nm)}（見込み ${CUR_SIGN[o.cur] || ''}${ovsEstimate(o, h).toLocaleString()}）</button>`).join(' ')}<br><span class="muted">売り手の手数料 ${Math.round((o.sell || 0.05) * 100)}%・片道の輸送 ${yen(OVS_IMPORT[o.ctry] || 350)}。売れなければ主取で戻ります（往復の輸送）</span></p>` : '';
     return `<h2 class="sec">${esc(s.nm)}<small>${saleDays(s)}・${o.ctry}・今週かぎり。残り${xs.length}頭。実際の${o.yr || 2025}年の成績（${o.lots ? `上場${o.lots[0].toLocaleString()}頭・売却${o.lots[1].toLocaleString()}頭・` : ''}中央値 ${CUR_SIGN[o.cur]}${o.med.toLocaleString()}・平均 ${CUR_SIGN[o.cur]}${o.mean.toLocaleString()}・最高 ${CUR_SIGN[o.cur]}${o.top.toLocaleString()}${o.gns ? '（ギニー）' : ''}）に合わせた値段。${fees}。円はいまの為替（1${o.cur}＝${fxNow(o.cur)}円）で、輸入の費用は輸送と検疫</small></h2>
       ${cons}${L.bar}<ul class="mk-list">${xs.length ? L.rows : '<li class="muted" style="padding:12px 0">上場馬はすべて買いました。</li>'}</ul>`;
   }).join('');

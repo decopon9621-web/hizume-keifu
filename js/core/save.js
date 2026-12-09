@@ -210,6 +210,7 @@ function prune() {
   const big = () => { const { rv: _rv, rvPlan: _p, market: _m, ...o } = S; return docBytes({ data: JSON.stringify(o) }) >= OWN_MAX; };
   const gone = mine().filter(h => h.st === 'gone');
   if (!big()) return;
+  if (S.rres && S.rres.length > 20) { S.rres.splice(0, S.rres.length - 20); if (!big()) return; }   // 走ったレースの記録（races.js の rresSave）は新しい20レースまで
   for (const h of gone) for (const e of h.hist) if (e[18]) e[18] = null;
   for (const n of [30, 10, 4]) { if (!big()) return; for (const h of gone) if (h.hist.length > n) h.hist.length = n; }
 }
@@ -273,7 +274,7 @@ function unpackRv(a, keys, rk, strs, codes = RV_CODE_V1) {
 }
 // ライバルの保存（セーブファイルとテスト）。saveAt: 同じときに書いた自分のセーブの at、wk: その時点の週
 const docBytes = o => new TextEncoder().encode(JSON.stringify(o)).length;
-const rvMeta = () => ({ nid: S.rv.nid, hall: S.rv.hall, hallN: S.rv.hallN ?? S.rv.hall.length, near: S.rv.near || [], key: S.rv.key, pc: S.rv.pc, pend: S.rv.pend, lv: S.rv.lv, hr: S.rv.hr, mo: S.rv.mo, sx: S.rv.sx, rpc: S.rv.rpc, yd: S.rv.yd });   // yd: 2歳の世代の型の適距離と芝の収得賞金を直した印（rivals.js の rvYoungFix）、sx: 世代を牡牝それぞれの順位に直した印（rivals.js の rvResex）、rpc: 地域の1世代の頭数（world.js の rgTopUp）
+const rvMeta = () => ({ nid: S.rv.nid, hall: S.rv.hall, hallN: S.rv.hallN ?? S.rv.hall.length, near: S.rv.near || [], key: S.rv.key, pc: S.rv.pc, pend: S.rv.pend, lv: S.rv.lv, hr: S.rv.hr, mo: S.rv.mo, sx: S.rv.sx, rpc: S.rv.rpc, yd: S.rv.yd, nf: S.rv.nf });   // yd: 2歳の世代の型の適距離と芝の収得賞金を直した印（rivals.js の rvYoungFix）、nf: 「ミチノク＋数字」の名前を付け直した印（rivals.js の rvNameFix）、sx: 世代を牡牝それぞれの順位に直した印（rivals.js の rvResex）、rpc: 地域の1世代の頭数（world.js の rgTopUp）
 // noHist: 引退した馬の戦績を持たない軽い形（前の版のこのブラウザの写しにあった形。いまは書かない。テスト用）
 function packRivals(saveAt = null, noHist = false) {
   if (!S || !S.rv) return null;
@@ -336,7 +337,7 @@ function unpackRivals(o) {
   const list = {}, codes = d.codes || RV_CODE_V1;
   for (const a of d.rows) { const h = unpackRv(a, d.keys, d.rk, d.strs, codes); list[h.id] = h; }
   // 殿堂を数え始める前の文書は、殿堂の全部を持っている（前の版の、殿堂と引退馬を絞った軽い形 light を除く）
-  return { nid: d.nid, hall: d.hall || [], near: d.near || [], hallN: d.hallN ?? (o.light ? undefined : (d.hall || []).length), key: d.key, pc: d.pc, pend: d.pend, lv: d.lv, hr: d.hr, mo: d.mo, sx: d.sx, rpc: d.rpc, yd: d.yd, list };
+  return { nid: d.nid, hall: d.hall || [], near: d.near || [], hallN: d.hallN ?? (o.light ? undefined : (d.hall || []).length), key: d.key, pc: d.pc, pend: d.pend, lv: d.lv, hr: d.hr, mo: d.mo, sx: d.sx, rpc: d.rpc, yd: d.yd, nf: d.nf, list };
 }
 
 // ---- ライバルの差分（毎週ライバルの全部を縮めて送らないように）----
@@ -420,11 +421,12 @@ const REBASE = { min: 200000, frac: 0.3 };
 // 見つからないときは黙って作り直さない（殿堂やライバルの戦績が消えるので）: 例外（code: 'norv'）にして、プレイヤーに聞く。
 // 作り直すと決めたとき（opt.rebuild）だけ、新しい世界を作る。週が合わないとき（作り直したときも）は、今週の想定を作り直す
 function restoreRivals(src = null, opt = {}) {
-  if (S.rv && S.rv.list) { S.rvKey = S.rv.key; rgEnsure(); rgTopUp(); nrTopUp(); return; }
+  if (S.rv && S.rv.list) { S.rvKey = S.rv.key; rgEnsure(); rgTopUp(); nrTopUp(); rvNameFix(); return; }
   const c = src && src.key && src.key === S.rvKey && src.data ? src : null;
   if (!c && !opt.rebuild) throw Object.assign(new Error('このセーブと組のライバルの世界が見つかりません'), { code: 'norv' });
   S.rv = c ? unpackRivals(c) : null;
-  if (!S.rv) rvInit();
+  // 作り直した世界は新しい名前の付け方だが、自分のセーブ（自分の馬の母系・市場・記録・歩み）には前の版の「ミチノク＋数字」が残りうるので、付け直しを1回通す
+  if (!S.rv) { rvInit(); delete S.rv.nf; rvNameFix(); }
   else {
     S.rv.nid = Math.max(S.rv.nid, rvNidFloor());   // 古い文書でも、自分の馬・控えの元ライバルと id が重ならないように
     for (const h of rvAll()) if (h.st === 'train' || h.st === 'young') h.bv = rvBv(h);   // 現役の伝える力の推定は父母（世界の種牡馬・群れの牝馬）から。読み戻す途中では父母を引けないので、そろってから
@@ -434,6 +436,7 @@ function restoreRivals(src = null, opt = {}) {
     rvYoungFix();   // 2歳の世代の型が2歳戦の距離のままだった前の版の世界: 適距離と6能力、芝の収得賞金を直す（1回だけ。rivals.js）
     rgTopUp();   // 海外の1世代が少なかった前の版の世界: いまの頭数まで現役を足す（1回だけ。world.js）
     nrTopUp();   // 南関東と門別の名前のある地元の馬に格付けのない前の版の世界: 厚みの馬を足し、格付けを付ける（1回だけ。narrival.js）
+    rvNameFix();   // 名前の部品が少なかった前の版の「ミチノク＋数字」の名前（ライバル・母系の牝馬・記録）を付け直す（1回だけ。rivals.js）
   }
   if (!c || c.wk !== absWeek()) S.rvPlan = null;
   S.rvKey = S.rv.key;

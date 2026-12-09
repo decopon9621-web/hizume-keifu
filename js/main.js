@@ -28,6 +28,7 @@ const ACT = {
   card: () => queueModal(showCard),
   skip: () => skipWeeks(),
   horse: el => openHorse(el.dataset.id),
+  rres: el => { const res = rresLoad(el.dataset.k), id = el.dataset.id; if (res) showReplay(res, () => showHorse(id)); },   // 戦績の表から、走ったレースの結果の表と映像（races.js の rresLoad）。閉じたら馬の頁へ戻る
   mkinfo: el => queueModal(() => showHorse(S.market.find(x => x.id === el.dataset.id))),
   loan: () => { if (locLoan()) { render(); save(); toast(`銀行から${yen(LOC_LOAN.amt)}の融資を受けました（年${LOC_LOAN.rate * 100}%・5年で、毎週返します）`); } },   // 地方の始め方（core/local.js）
   // 現役馬の市場（core/local.js の actLots・actBuy）

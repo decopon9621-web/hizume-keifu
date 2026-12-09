@@ -207,6 +207,54 @@ function rvYoungFix() {
   return n;
 }
 
+// 前の版の世界の「ミチノク＋数字」（1回だけ。S.rv.nf）: 名前の部品が少なかったころ（js/data/names.js の NR_WORDS を足す前）は、名前の組を使い切ると
+// npcName が「ミチノク＋4けた」を付けていた（始めたときで母系の名前のない牝馬の約4分の1・ライバル約70頭。1年で約140頭ずつ増える）。
+// その名前ごとに新しい名前を1つ決め（生きている馬はふつうの名前の付け方、母系だけの名前は母系の名前の付け方）、S の中のすべての文字列で置き換える
+// （ライバル・自分の馬・海外の馬・セールと市場の上場馬・母系の入れ子・重賞の勝ち馬の記録 S.rr・殿堂・戦績・牧場の歩み・出馬表など。名前が鍵の表は鍵も）。
+// 番号の名前は生きている馬の名前と重ならないように付けたので、置き換えでほかの馬を書き換えることはない（母系どうしは同じ番号の名前を持ちうるが、同じ新しい名前になるだけ）。
+// 置き換えた名前の数
+const NF_RE = /ミチノク\d{4}/g, NF_ONE = /^ミチノク\d{4}$/;
+// S を深くたどり、文字列の値（と鍵）を f で置き換える。配列とふつうの object の、自分の列挙できる鍵だけ（Map・Set・隠した欄は見ない）。同じ object は1回
+function nfWalk(root, f) {
+  const seen = new Set(), st = [root];
+  const val = (o, k) => { const v = o[k]; if (typeof v === 'string') { if (v.includes('ミチノク')) { const w = f(v); if (w !== v) o[k] = w; } } else if (v && typeof v === 'object') st.push(v); };
+  while (st.length) {
+    const o = st.pop();
+    if (seen.has(o)) continue; seen.add(o);
+    if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) val(o, i); continue; }
+    const p = Object.getPrototypeOf(o); if (p !== Object.prototype && p !== null) continue;
+    for (const k of Object.keys(o)) {
+      val(o, k);
+      if (k.includes('ミチノク')) { const w = f(k); if (w !== k && !(w in o)) { o[w] = o[k]; delete o[k]; } }
+    }
+  }
+}
+function rvNameFix() {
+  if (!S || !S.rv || S.rv.nf) return 0;
+  const olds = new Set();
+  nfWalk(S, s => { for (const m of s.match(NF_RE) || []) olds.add(m); return s; });
+  // プレイヤーが付けた名前は残す: 牧場名の中の文字と、自分の冠名が「ミチノク」と重なるときの自分の馬の名前（その名前はどこでもそのまま）
+  const kanMi = S.kan && ('ミチノク'.startsWith(S.kan) || S.kan.startsWith('ミチノク'));
+  for (const s of [S.farm, ...(kanMi ? mine().flatMap(h => [h.nm, h.nm0]) : [])]) for (const m of (s || '').match(NF_RE) || []) olds.delete(m);
+  const map = new Map();
+  if (olds.size) {
+    const hs = [...rvAll(), ...mine(), ...Object.values(S.ext || {}), ...(S.mareSale ? S.mareSale.lots : []), ...(S.market || []), ...(S.act ? S.act.lots : [])];
+    const used = rvNames(), live = new Map();
+    for (const h of hs) for (const v of [h.nm, h.nm0, h.rn]) if (v) { used.add(v); if (NF_ONE.test(v) && !live.has(v)) live.set(v, h); }
+    // 母系だけの名前も、この直しの中では used に足す（違う番号の名前どうしが同じ新しい名前にならないように）。
+    // 冠名の名前は、馬主の付いた馬（ライバル h.ow）だけ（セール・市場の上場馬や地方の馬は、付けたときと同じく冠名なし）
+    for (const o of [...olds].sort()) {
+      const h = live.get(o), own = h && S.horses[h.id] === h;
+      const nn = !h ? damName(used, new Set()) : h.rg === 'nar' && !own ? nrName(used) : npcName(used, !own && !h.rg && h.ow ? ownerOf(h) : null);
+      used.add(nn); map.set(o, nn);
+    }
+    nfWalk(S, s => s.replace(NF_RE, m => map.get(m) || m));
+    if (typeof saveMark === 'function') saveMark();   // 操作しないで閉じても書く（閉じる・隠れるときの saveSync）。書かないと、次に開いたときに別の名前で付け直す
+  }
+  S.rv.nf = 1;
+  return map.size;
+}
+
 // 生年 by の仔（前の年 by − 1 の種付け）の父の候補と重み。その年に供用されていた種牡馬:
 // 実在の種牡馬（2026年の種牡馬と、2026年に供用されている名馬はやめる年まで。breeding.js の studOut）、その年までに種牡馬入りしたライバルの種牡馬、
 // 自家の種牡馬（外の繁殖牝馬にも付けている。season.js の studIncome。own: false で除く）。minFee・maxFee: 種付け料の下限と上限（若駒のセールごと。season.js の MK）。
@@ -372,7 +420,7 @@ const rvNidFloor = () => 1 + Math.max(0, ...[...Object.keys(S.horses || {}), ...
 // ゲームを始めるとき: 2026年の型から5世代（2026年の秋に2〜6歳。7歳の世代は年明けに引退する年齢なので作らない）を作る（ゲームは2026年10月第4週に始まる。sales.js の GAME_START）
 // 2027年より後から始めるとき（古いセーブ・テスト）は、型の年齢が合うように生年をずらし、その年の2歳の世代を作る
 function rvInit() {
-  S.rv = { nid: rvNidFloor(), list: {}, hall: [], near: [], key: Math.random().toString(36).slice(2, 10), pend: [], hr: [], sx: 1, yd: 1 };   // sx: 世代を牡牝それぞれの順位で作った世界（rvResex）、yd: 2歳の世代の型を3歳の距離に直した世界（rvYoungFix）
+  S.rv = { nid: rvNidFloor(), list: {}, hall: [], near: [], key: Math.random().toString(36).slice(2, 10), pend: [], hr: [], sx: 1, yd: 1, nf: 1 };   // sx: 世代を牡牝それぞれの順位で作った世界（rvResex）、yd: 2歳の世代の型を3歳の距離に直した世界（rvYoungFix）、nf: 名前の部品を足したあとの世界（rvNameFix）
   // 型は2026年の世界（2024年生の2歳まで。成績は2026年11月22日まで）。2026年の秋から始めるときは型のまま、
   // 2027年から後に始めるときは、その年の始めの世界として生年をずらし、その年の2歳の世代を作る
   const now = absWeek(), late = S.year > 2026, shift = late ? S.year - 2027 : 0;
